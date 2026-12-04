@@ -1,9 +1,11 @@
 using System.Text;
 using System.Text.Json.Serialization; // <--- NECESARIO PARA TRADUCIR ENUMS
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
+using SoctechERP.API.Security;
 using SoctechERP.API.Services;
 
 // Configuración para fechas (PostgreSQL)
@@ -46,6 +48,14 @@ builder.Services.AddAuthentication(x =>
         ValidateAudience = false
     };
 });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(TreasuryAccessHandler.PolicyName, policy => policy
+        .RequireAuthenticatedUser()
+        .AddRequirements(new TreasuryAccessRequirement()));
+});
+builder.Services.AddScoped<IAuthorizationHandler, TreasuryAccessHandler>();
 
 // 4. CONFIGURACIÓN JSON (AQUÍ ESTÁ LA SOLUCIÓN)
 builder.Services.AddControllers()

@@ -3,6 +3,7 @@ import 'dart:ui'; // Necesario para el ScrollBehavior
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class TreasuryScreen extends StatefulWidget {
   const TreasuryScreen({super.key});
@@ -26,11 +27,21 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     fetchData();
   }
 
+  Future<Map<String, String>> _authHeaders() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('jwt_token');
+    return {
+      "Content-Type": "application/json",
+      if (token != null) "Authorization": "Bearer $token",
+    };
+  }
+
   Future<void> fetchData() async {
     setState(() => isLoading = true);
     try {
-      final resWallets = await http.get(Uri.parse('http://localhost:5064/api/Treasury/wallets'));
-      final resTrx = await http.get(Uri.parse('http://localhost:5064/api/Treasury/transactions'));
+      final headers = await _authHeaders();
+      final resWallets = await http.get(Uri.parse('http://localhost:5064/api/Treasury/wallets'), headers: headers);
+      final resTrx = await http.get(Uri.parse('http://localhost:5064/api/Treasury/transactions'), headers: headers);
 
       if (resWallets.statusCode == 200) {
         final List<dynamic> rawTrx = json.decode(resTrx.body);
@@ -160,7 +171,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
 
                   final res = await http.post(
                     Uri.parse('http://localhost:5064/api/Treasury/transactions'),
-                    headers: {"Content-Type": "application/json"},
+                    headers: await _authHeaders(),
                     body: json.encode(trx)
                   );
 
@@ -200,7 +211,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
             onPressed: () async {
               await http.post(
                 Uri.parse('http://localhost:5064/api/Treasury/wallets'),
-                headers: {"Content-Type": "application/json"},
+                headers: await _authHeaders(),
                 body: json.encode({"name": nameCtrl.text, "type": "CASH", "balance": 0})
               );
               Navigator.pop(ctx);
