@@ -1,28 +1,34 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [RequireSuperAdmin]
     public class AuthController : ControllerBase
     {
         private readonly AppDbContext _context;
         private readonly IConfiguration _config;
+        private readonly JwtSigningKey _signingKey;
 
-        public AuthController(AppDbContext context, IConfiguration config)
+        public AuthController(AppDbContext context, IConfiguration config, JwtSigningKey signingKey)
         {
             _context = context;
             _config = config;
+            _signingKey = signingKey;
         }
 
         // --- LOGIN: Devuelve Token + Lista de Permisos ---
+        [AllowAnonymous]
         [HttpPost("login")]
         public async Task<IActionResult> Login(LoginDto request)
         {
@@ -36,28 +42,13 @@ namespace SoctechERP.API.Controllers
             }
 
             // --- 3. LOGICA ENTERPRISE: OBTENER PERMISOS ---
-            List<string> allowedModules = new List<string>();
-
-            if (user.Role == "SuperAdmin") 
-            {
-                // Si es SuperAdmin, le damos TODOS los códigos de módulos existentes
-                allowedModules = await _context.SystemModules.Select(m => m.Code).ToListAsync();
-            }
-            else 
-            {
-                // Si es un usuario normal, buscamos en la tabla intermedia
-                allowedModules = await _context.UserPermissions
-                    .Where(p => p.UserId == user.Id && p.IsEnabled == true)
-                    .Join(_context.SystemModules,
-                          perm => perm.ModuleId,
-                          mod => mod.Id,
-                          (perm, mod) => mod.Code) // Seleccionamos solo el Código (ej: "SALES")
-                    .ToListAsync();
-            }
+            // SuperAdmin recibe todos los códigos; el resto, los de la tabla intermedia.
+            // El servidor aplica estos mismos códigos en cada controlador.
+            List<string> allowedModules = await UserAccess.ModuleCodesAsync(_context, user.Id, user.Role);
 
             // 4. Generar Token JWT
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456"); 
+            var key = _signingKey.Key;
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
@@ -65,7 +56,7 @@ namespace SoctechERP.API.Controllers
                 {
                     new Claim(ClaimTypes.Name, user.Username),
                     new Claim(ClaimTypes.Role, user.Role),
-                    new Claim("Id", user.Id.ToString())
+                    new Claim(AppClaims.UserId, user.Id.ToString())
                 }),
                 Expires = DateTime.UtcNow.AddDays(7),
                 SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
@@ -83,16 +74,26 @@ namespace SoctechERP.API.Controllers
             });
         }
 
-        // --- REGISTRO BÁSICO ---
+        // --- REGISTRO (SOLO SUPERADMIN) ---
         [HttpPost("register")]
-        public async Task<IActionResult> Register(User user)
+        public async Task<IActionResult> Register(RegisterDto request)
         {
-            if (await _context.Users.AnyAsync(u => u.Username == user.Username))
+            if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password))
+                return BadRequest("Usuario y contraseña son obligatorios.");
+
+            if (await _context.Users.AnyAsync(u => u.Username == request.Username))
                 return BadRequest("El usuario ya existe.");
+
+            var user = new User
+            {
+                Username = request.Username,
+                Password = request.Password,
+                Role = string.IsNullOrWhiteSpace(request.Role) ? Roles.User : request.Role.Trim()
+            };
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
-            return Ok(user);
+            return Ok(new { user.Id, user.Username, user.Role });
         }
         
         // --- UTILIDADES PARA EL FRONTEND ---
@@ -131,6 +132,9 @@ namespace SoctechERP.API.Controllers
         [HttpPost("permissions/{userId}")]
         public async Task<IActionResult> UpdatePermissions(Guid userId, [FromBody] List<Guid> moduleIds)
         {
+            if (!await _context.Users.AnyAsync(u => u.Id == userId))
+                return NotFound("Usuario no encontrado.");
+
             // Borramos permisos anteriores
             var existing = _context.UserPermissions.Where(p => p.UserId == userId);
             _context.UserPermissions.RemoveRange(existing);

@@ -6,12 +6,13 @@ using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
 using SoctechERP.API.Services;
 using System.Security.Claims;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
-    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
+    [RequireModule(Modules.PurchaseOrders)]
     public class GoodsReceiptController : ControllerBase
     {
         private readonly AppDbContext _context;

@@ -3,11 +3,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize]
     public class LogisticsController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -18,6 +20,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 1. Listar todos los depósitos activos
+        [RequireModule(Modules.Projects, Modules.StockIn, Modules.StockOut)]
         [HttpGet("warehouses")]
         public async Task<IActionResult> GetWarehouses()
         {
@@ -25,6 +28,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 2. Crear un nuevo depósito
+        [RequireModule(Modules.Projects)]
         [HttpPost("warehouses")]
         public async Task<IActionResult> CreateWarehouse(Warehouse warehouse)
         {
@@ -35,6 +39,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 3. Ver Stock Detallado de un Producto
+        [RequireModule(Modules.Projects)]
         [HttpGet("stock-detail/{productId}")]
         public async Task<IActionResult> GetProductStockDetail(Guid productId)
         {
@@ -54,6 +59,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 4. Ver todo el stock de un Depósito (CORREGIDO)
+        [RequireModule(Modules.Projects, Modules.StockIn, Modules.StockOut)]
         [HttpGet("warehouse-inventory/{warehouseId}")]
         public async Task<IActionResult> GetWarehouseInventory(Guid warehouseId)
         {

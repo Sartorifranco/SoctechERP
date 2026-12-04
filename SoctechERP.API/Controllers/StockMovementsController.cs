@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
@@ -27,13 +29,16 @@ namespace SoctechERP.API.Controllers
 
     [Route("api/[controller]")]
     [ApiController]
+    [RequireModule(Modules.StockIn, Modules.StockOut)]
     public class StockMovementsController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly IAuthorizationService _authorization;
 
-        public StockMovementsController(AppDbContext context)
+        public StockMovementsController(AppDbContext context, IAuthorizationService authorization)
         {
             _context = context;
+            _authorization = authorization;
         }
 
         [HttpPost]
@@ -53,6 +58,17 @@ namespace SoctechERP.API.Controllers
             {
                 return BadRequest($"Tipo de movimiento '{dto.MovementType}' no reconocido.");
             }
+
+            if (!Enum.IsDefined(movementType))
+                return BadRequest($"Tipo de movimiento '{dto.MovementType}' no reconocido.");
+
+            // El permiso se evalúa sobre el mismo movementType que se ejecuta más abajo.
+            var requiredModule = movementType is StockMovementType.ProjectConsumption or StockMovementType.StockWithdrawal
+                ? Modules.StockOut
+                : Modules.StockIn;
+            var access = await _authorization.AuthorizeAsync(User, null, new ModuleRequirement(requiredModule));
+            if (!access.Succeeded)
+                return Forbid();
 
             var movement = new StockMovement
             {

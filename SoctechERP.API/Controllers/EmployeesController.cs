@@ -4,11 +4,13 @@ using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using System.Text;
 using System.Text.RegularExpressions; // Necesario para leer CSV complejos
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [RequireModule(Modules.Hr)]
     public class EmployeesController : ControllerBase
     {
         private readonly AppDbContext _context;

@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data; // Ajusta a tu namespace de Data
 using SoctechERP.API.Models; // Ajusta a tu namespace de Models
+using SoctechERP.API.Security;
 
 [Route("api/[controller]")]
 [ApiController]
+[Authorize]
 public class ProjectPhasesController : ControllerBase
 {
     private readonly AppDbContext _context;
@@ -15,6 +18,7 @@ public class ProjectPhasesController : ControllerBase
     }
 
     // GET: api/ProjectPhases?projectId=...
+    [RequireModule(Modules.Projects, Modules.Hr)]
     [HttpGet]
     public async Task<ActionResult<IEnumerable<ProjectPhase>>> GetPhases(Guid? projectId)
     {
@@ -27,6 +31,7 @@ public class ProjectPhasesController : ControllerBase
     }
 
     // POST: api/ProjectPhases
+    [RequireModule(Modules.Projects)]
     [HttpPost]
     public async Task<ActionResult<ProjectPhase>> PostPhase(ProjectPhase phase)
     {

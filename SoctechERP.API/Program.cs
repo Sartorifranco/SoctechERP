@@ -1,9 +1,12 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization; // <--- NECESARIO PARA TRADUCIR ENUMS
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
+using SoctechERP.API.Security;
 using SoctechERP.API.Services;
 
 // Configuración para fechas (PostgreSQL)
@@ -28,7 +31,23 @@ builder.Services.AddCors(options =>
 });
 
 // 3. SEGURIDAD JWT
-var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456");
+// La clave se toma de la configuración (Jwt:Key, p. ej. variable de entorno Jwt__Key).
+// Sin ella se genera una clave aleatoria por proceso: los tokens dejan de valer al reiniciar.
+var configuredKey = builder.Configuration["Jwt:Key"];
+byte[] key;
+if (string.IsNullOrWhiteSpace(configuredKey))
+{
+    key = RandomNumberGenerator.GetBytes(64);
+    Console.WriteLine("--> Jwt:Key no configurada. Se usa una clave aleatoria; las sesiones se invalidan al reiniciar.");
+}
+else
+{
+    key = Encoding.UTF8.GetBytes(configuredKey);
+    if (key.Length < 32)
+        throw new InvalidOperationException("Jwt:Key debe tener al menos 32 bytes.");
+}
+builder.Services.AddSingleton(new JwtSigningKey(key));
+
 builder.Services.AddAuthentication(x =>
 {
     x.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -46,6 +65,18 @@ builder.Services.AddAuthentication(x =>
         ValidateAudience = false
     };
 });
+
+// Todo endpoint exige un usuario autenticado y existente salvo que declare [AllowAnonymous].
+builder.Services.AddAuthorization(options =>
+{
+    var authenticatedUser = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .AddRequirements(new KnownUserRequirement())
+        .Build();
+    options.DefaultPolicy = authenticatedUser;
+    options.FallbackPolicy = authenticatedUser;
+});
+builder.Services.AddScoped<IAuthorizationHandler, PermissionHandler>();
 
 // 4. CONFIGURACIÓN JSON (AQUÍ ESTÁ LA SOLUCIÓN)
 builder.Services.AddControllers()

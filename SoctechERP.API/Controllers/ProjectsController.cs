@@ -1,13 +1,16 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize]
     public class ProjectsController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -18,6 +21,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 1. GET: api/projects
+        [RequireModule(Modules.Projects, Modules.Hr, Modules.Sales, Modules.StockOut, Modules.PurchaseOrders)]
         [HttpGet]
         public async Task<ActionResult<IEnumerable<Project>>> GetProjects()
         {
@@ -25,6 +29,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 2. GET: api/projects/{id}
+        [RequireModule(Modules.Projects, Modules.Hr, Modules.Sales, Modules.StockOut, Modules.PurchaseOrders)]
         [HttpGet("{id}")]
         public async Task<ActionResult<Project>> GetProject(Guid id)
         {
@@ -34,6 +39,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 3. POST: api/projects
+        [RequireModule(Modules.Projects)]
         [HttpPost]
         public async Task<ActionResult<Project>> PostProject(Project project)
         {
@@ -45,6 +51,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // 4. GET: api/projects/{projectId}/costs
+        [RequireModule(Modules.Projects)]
         [HttpGet("{projectId}/costs")]
         public async Task<ActionResult> GetProjectCosts(Guid projectId)
         {

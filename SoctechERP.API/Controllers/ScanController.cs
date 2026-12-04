@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using SoctechERP.API.Services;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [RequireModule(Modules.PurchaseOrders)]
     public class ScanController : ControllerBase
     {
         private readonly AiInvoiceScanner _scanner;

@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Security;
 
 [Route("api/[controller]")]
 [ApiController]
+[RequireModule(Modules.PurchaseOrders)]
 public class ProvidersController : ControllerBase
 {
     private readonly AppDbContext _context;
