@@ -35,6 +35,9 @@ namespace SoctechERP.API.Controllers
                 // 1. Configuración Inicial
                 invoice.Id = Guid.NewGuid();
                 invoice.CreatedAt = DateTime.UtcNow;
+                // El estado y los desvíos los decide únicamente la validación del servidor
+                invoice.Status = InvoiceStatus.Draft;
+                invoice.Exceptions = new List<InvoiceException>();
                 
                 var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 if (Guid.TryParse(userIdStr, out Guid userId)) invoice.CreatedByUserId = userId;
