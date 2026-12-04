@@ -1,8 +1,7 @@
-using System.Text;
 using System.Text.Json.Serialization; // <--- NECESARIO PARA TRADUCIR ENUMS
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.Options;
 using SoctechERP.API.Data;
 using SoctechERP.API.Services;
 
@@ -28,24 +27,26 @@ builder.Services.AddCors(options =>
 });
 
 // 3. SEGURIDAD JWT
-var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456");
+// La clave de firma se lee de configuración (variable de entorno Jwt__SigningKey, user-secrets o un vault).
+builder.Services.AddOptions<JwtSettings>()
+    .Bind(builder.Configuration.GetSection(JwtSettings.SectionName))
+    .Validate(settings => settings.IsValid(out _),
+        "Configuración JWT inválida: Jwt:SigningKey (mín. 32 bytes, desde un secreto), Jwt:Issuer, Jwt:Audience y Jwt:TokenLifetimeMinutes (1-60) son obligatorios.")
+    .ValidateOnStart();
+
 builder.Services.AddAuthentication(x =>
 {
     x.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
     x.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
-.AddJwtBearer(x =>
-{
-    x.RequireHttpsMetadata = false;
-    x.SaveToken = true;
-    x.TokenValidationParameters = new TokenValidationParameters
+.AddJwtBearer();
+
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtSettings>>((x, jwt) =>
     {
-        ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
-    };
-});
+        x.RequireHttpsMetadata = false;
+        x.SaveToken = true;
+        x.TokenValidationParameters = jwt.Value.CreateValidationParameters();    });
 
 // 4. CONFIGURACIÓN JSON (AQUÍ ESTÁ LA SOLUCIÓN)
 builder.Services.AddControllers()

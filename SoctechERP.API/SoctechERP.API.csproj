@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <UserSecretsId>soctecherp-api-7d2f1c4e-3b9a-4c61-8e0d-5a6f2b1c9e37</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
