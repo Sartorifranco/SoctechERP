@@ -99,7 +99,9 @@ namespace SoctechERP.API.Services
             try
             {
                 // Validación de integridad
-                if (!withdrawal.Items.Any()) throw new Exception("El vale está vacío.");
+                if (withdrawal.Items == null || !withdrawal.Items.Any()) throw new Exception("El vale está vacío.");
+                if (withdrawal.Items.Any(i => i.Quantity <= 0))
+                    throw new Exception("La cantidad de cada ítem debe ser mayor a cero.");
 
                 // Generamos número si no viene (Simulado)
                 if (string.IsNullOrEmpty(withdrawal.WithdrawalNumber))
