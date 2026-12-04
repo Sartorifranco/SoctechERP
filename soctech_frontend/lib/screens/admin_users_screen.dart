@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import '../utils/api_http.dart' as http;
 
 class AdminUsersScreen extends StatefulWidget {
   const AdminUsersScreen({super.key});

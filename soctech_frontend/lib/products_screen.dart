@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'utils/api_http.dart' as http;
 import 'create_product_screen.dart'; // Importamos la pantalla de creación
 
 class ProductsScreen extends StatefulWidget {

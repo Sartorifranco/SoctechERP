@@ -24,11 +24,20 @@ import 'screens/login_screen.dart';
 import 'screens/admin_users_screen.dart';
 import 'screens/warehouses_screen.dart'; 
 import 'screens/transfer_stock_screen.dart'; // <--- 1. IMPORT AGREGADO
+import 'utils/api_http.dart' as api;
+
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   final token = prefs.getString('jwt_token');
+  api.onSessionExpired = () {
+    navigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  };
   runApp(SoctechERP(startScreen: token != null ? const MainLayout() : const LoginScreen()));
 }
 
@@ -39,6 +48,7 @@ class SoctechERP extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navigatorKey,
       title: 'Soctech ERP Enterprise',
       debugShowCheckedModeBanner: false, 
       theme: ThemeData(
@@ -265,7 +275,7 @@ class _AppMenuState extends State<AppMenu> {
         if (_isAdmin || _canView("ADMIN_USERS")) ...[
            const Divider(),
            _sectionTitle("ADMINISTRACIÓN"),
-           _menuItem(Icons.security, 'Usuarios y Permisos', () => Navigator.push(context, MaterialPageRoute(builder: (c) => const AdminUsersScreen())), color: Colors.red),
+           if (_isAdmin) _menuItem(Icons.security, 'Usuarios y Permisos', () => Navigator.push(context, MaterialPageRoute(builder: (c) => const AdminUsersScreen())), color: Colors.red),
            _menuItem(Icons.pie_chart, 'Costos por Obra', () => Navigator.push(context, MaterialPageRoute(builder: (c) => const ProjectCostsScreen())), color: Colors.deepPurple),
         ],
 
