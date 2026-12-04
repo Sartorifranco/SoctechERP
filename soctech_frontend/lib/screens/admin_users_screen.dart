@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AdminUsersScreen extends StatefulWidget {
   const AdminUsersScreen({super.key});
@@ -25,6 +26,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   void initState() {
     super.initState();
     _loadInitialData();
+  }
+
+  Future<Map<String, String>> _authHeaders() async {
+    final token = (await SharedPreferences.getInstance()).getString('jwt_token');
+    return {
+      "Content-Type": "application/json",
+      if (token != null) "Authorization": "Bearer $token",
+    };
   }
 
   Future<void> _loadInitialData() async {
@@ -70,7 +79,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/permissions/$selectedUserId'),
-        headers: {"Content-Type": "application/json"},
+        headers: await _authHeaders(),
         body: json.encode(userEnabledModuleIds),
       );
 
@@ -141,7 +150,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/register'),
-        headers: {"Content-Type": "application/json"},
+        headers: await _authHeaders(),
         body: json.encode({
           "username": username,
           "password": password,

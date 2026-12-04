@@ -1,9 +1,9 @@
-using System.Text;
 using System.Text.Json.Serialization; // <--- NECESARIO PARA TRADUCIR ENUMS
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
+using SoctechERP.API.Security;
 using SoctechERP.API.Services;
 
 // Configuración para fechas (PostgreSQL)
@@ -28,7 +28,9 @@ builder.Services.AddCors(options =>
 });
 
 // 3. SEGURIDAD JWT
-var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456");
+if (!JwtSigningKey.IsConfigured(builder.Configuration))
+    Console.WriteLine($"--> ADVERTENCIA: '{JwtSigningKey.ConfigurationKey}' no está configurada; se usa una clave temporal y los tokens vencen al reiniciar.");
+var key = JwtSigningKey.Get(builder.Configuration);
 builder.Services.AddAuthentication(x =>
 {
     x.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;

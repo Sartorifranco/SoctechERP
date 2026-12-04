@@ -15,72 +15,30 @@ namespace SoctechERP.API.Services
         }
 
         // --- 1. ENTRADA (RECEPCIÓN) + CÁLCULO PPP ---
-        public async Task ConfirmReceiptAsync(Guid receiptId)
+        public async Task ConfirmReceiptAsync(Guid receiptId, Guid userId)
         {
             using var transaction = await _context.Database.BeginTransactionAsync();
 
             try
             {
+                await EnsureCanReceiveAsync(userId);
+
+                // Tomamos el remito en un solo paso (Draft -> Confirmed) para que dos
+                // confirmaciones simultáneas no puedan impactar el mismo remito.
+                var claimed = await _context.GoodsReceipts
+                    .Where(r => r.Id == receiptId && r.Status == ReceiptStatus.Draft)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReceiptStatus.Confirmed));
+                if (claimed == 0) throw new InvalidOperationException("Remito no encontrado o ya procesado");
+
+                // Las cantidades se leen una única vez y se usan exactamente esas.
                 var receipt = await _context.GoodsReceipts
                                     .Include(r => r.Items)
-                                    .FirstOrDefaultAsync(r => r.Id == receiptId);
+                                    .SingleAsync(r => r.Id == receiptId);
 
-                if (receipt == null) throw new Exception("Remito no encontrado");
-                if (receipt.Status == ReceiptStatus.Confirmed) throw new Exception("Remito ya procesado");
+                var po = await LockOpenPurchaseOrderAsync(receipt.PurchaseOrderId);
 
-                var po = await _context.PurchaseOrders
-                                .Include(p => p.Items)
-                                .FirstOrDefaultAsync(p => p.Id == receipt.PurchaseOrderId);
+                await PostReceiptAsync(receipt, po);
 
-                foreach (var item in receipt.Items)
-                {
-                    if (item.QuantityReceived > 0)
-                    {
-                        var poItem = po?.Items.FirstOrDefault(i => i.ProductId == item.ProductId);
-                        decimal incomingCost = poItem?.UnitPrice ?? 0;
-
-                        // A. Generar Movimiento Físico
-                        var movement = new StockMovement
-                        {
-                            Id = Guid.NewGuid(),
-                            CompanyId = receipt.CompanyId,
-                            BranchId = receipt.TargetBranchId,
-                            SourceWarehouseId = null,
-                            TargetWarehouseId = receipt.TargetWarehouseId,
-                            ProductId = item.ProductId,
-                            Date = receipt.ReceptionDate,
-                            Quantity = item.QuantityReceived,
-                            UnitCost = incomingCost,
-                            MovementType = StockMovementType.PurchaseReception,
-                            Reference = receipt.RemitoNumber,
-                            Description = $"Ingreso OC-{po?.OrderNumber}",
-                            RelatedGoodsReceiptId = receipt.Id,
-                            ProjectId = po?.ProjectId
-                        };
-                        _context.StockMovements.Add(movement);
-
-                        // B. ACTUALIZACIÓN FINANCIERA (PPP)
-                        // Recalculamos el Precio Promedio Ponderado del producto
-                        var product = await _context.Products.FindAsync(item.ProductId);
-                        if (product != null)
-                        {
-                            // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
-                            decimal currentTotalVal = product.Stock * product.CostPrice;
-                            decimal incomingTotalVal = item.QuantityReceived * incomingCost;
-                            decimal newQuantity = product.Stock + item.QuantityReceived;
-
-                            if (newQuantity > 0)
-                            {
-                                product.CostPrice = (currentTotalVal + incomingTotalVal) / newQuantity;
-                            }
-
-                            product.Stock = newQuantity; // Actualizamos caché
-                            _context.Products.Update(product);
-                        }
-                    }
-                }
-
-                receipt.Status = ReceiptStatus.Confirmed;
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
             }
@@ -88,6 +46,181 @@ namespace SoctechERP.API.Services
             {
                 await transaction.RollbackAsync();
                 throw;
+            }
+        }
+
+        // Recepción completa de una OC: ingresa sólo lo que queda pendiente de recibir.
+        public async Task<GoodsReceipt> ReceivePurchaseOrderAsync(Guid purchaseOrderId, Guid userId)
+        {
+            using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                await EnsureCanReceiveAsync(userId);
+
+                var po = await LockOpenPurchaseOrderAsync(purchaseOrderId);
+                var ordered = ReceivableLines(po);
+                var received = await ConfirmedQuantitiesAsync(po.Id, excludeReceiptId: null);
+
+                var receipt = new GoodsReceipt
+                {
+                    Id = Guid.NewGuid(),
+                    PurchaseOrderId = po.Id,
+                    ProviderId = po.ProviderId,
+                    RemitoNumber = po.OrderNumber,
+                    ReceptionDate = DateTime.UtcNow,
+                    ReceivedByUserId = userId,
+                    Status = ReceiptStatus.Confirmed
+                };
+
+                foreach (var (productId, line) in ordered)
+                {
+                    var open = line.Quantity - received.GetValueOrDefault(productId);
+                    if (open <= 0) continue;
+
+                    receipt.Items.Add(new GoodsReceiptItem
+                    {
+                        Id = Guid.NewGuid(),
+                        GoodsReceiptId = receipt.Id,
+                        ProductId = productId,
+                        QuantityOrdered = line.Quantity,
+                        QuantityReceived = open
+                    });
+                }
+
+                if (receipt.Items.Count == 0) throw new InvalidOperationException("La orden no tiene cantidades pendientes de recibir.");
+
+                _context.GoodsReceipts.Add(receipt);
+                await PostReceiptAsync(receipt, po);
+
+                await _context.PurchaseOrders
+                    .Where(p => p.Id == po.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, "Received"));
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return receipt;
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+
+        private async Task EnsureCanReceiveAsync(Guid userId)
+        {
+            var role = await _context.Users
+                .Where(u => u.Id == userId)
+                .Select(u => u.Role)
+                .SingleOrDefaultAsync();
+            if (role == null) throw new UnauthorizedAccessException("Usuario no autorizado para recibir mercadería.");
+            if (role == "SuperAdmin") return;
+
+            var hasStockIn = await _context.UserPermissions
+                .Where(p => p.UserId == userId && p.IsEnabled)
+                .Join(_context.SystemModules, p => p.ModuleId, m => m.Id, (p, m) => m.Code)
+                .AnyAsync(code => code == "STOCK_IN");
+            if (!hasStockIn) throw new UnauthorizedAccessException("Usuario no autorizado para recibir mercadería.");
+        }
+
+        // Bloquea la fila de la OC hasta el commit, así las recepciones concurrentes
+        // contra la misma orden ven las cantidades ya confirmadas por las otras.
+        private async Task<PurchaseOrder> LockOpenPurchaseOrderAsync(Guid purchaseOrderId)
+        {
+            var locked = await _context.PurchaseOrders
+                .Where(p => p.Id == purchaseOrderId && p.Status != "Received" && p.Status != "Finished")
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, p => p.Status));
+            if (locked == 0) throw new InvalidOperationException("Orden de compra inexistente o ya cerrada.");
+
+            return await _context.PurchaseOrders
+                .AsNoTracking()
+                .Include(p => p.Items)
+                .SingleAsync(p => p.Id == purchaseOrderId);
+        }
+
+        private sealed record ReceivableLine(decimal Quantity, decimal UnitPrice);
+
+        // Sólo se puede recibir lo que la OC pide con cantidad y precio positivos.
+        private static Dictionary<Guid, ReceivableLine> ReceivableLines(PurchaseOrder po) =>
+            po.Items
+                .Where(i => i.Quantity > 0 && i.UnitPrice > 0)
+                .GroupBy(i => i.ProductId)
+                .ToDictionary(
+                    g => g.Key,
+                    g =>
+                    {
+                        var quantity = g.Sum(i => (decimal)i.Quantity);
+                        var value = g.Sum(i => (decimal)i.Quantity * i.UnitPrice);
+                        return new ReceivableLine(quantity, value / quantity);
+                    });
+
+        private async Task<Dictionary<Guid, decimal>> ConfirmedQuantitiesAsync(Guid purchaseOrderId, Guid? excludeReceiptId)
+        {
+            var receipts = _context.GoodsReceipts
+                .Where(r => r.PurchaseOrderId == purchaseOrderId && r.Status == ReceiptStatus.Confirmed);
+            if (excludeReceiptId is Guid excluded)
+                receipts = receipts.Where(r => r.Id != excluded);
+
+            var lines = await _context.GoodsReceiptItems
+                .AsNoTracking()
+                .Join(receipts, i => i.GoodsReceiptId, r => r.Id, (i, r) => new { i.ProductId, i.QuantityReceived })
+                .ToListAsync();
+
+            return lines
+                .Where(l => l.QuantityReceived > 0)
+                .GroupBy(l => l.ProductId)
+                .ToDictionary(g => g.Key, g => g.Sum(l => l.QuantityReceived));
+        }
+
+        private async Task PostReceiptAsync(GoodsReceipt receipt, PurchaseOrder po)
+        {
+            var ordered = ReceivableLines(po);
+            var received = await ConfirmedQuantitiesAsync(po.Id, receipt.Id);
+
+            foreach (var item in receipt.Items)
+            {
+                if (item.QuantityReceived < 0) throw new InvalidOperationException("La cantidad recibida no puede ser negativa.");
+                if (item.QuantityReceived == 0) continue;
+
+                if (!ordered.TryGetValue(item.ProductId, out var line))
+                    throw new InvalidOperationException($"El producto {item.ProductId} no figura en la OC-{po.OrderNumber} con cantidad y precio válidos.");
+
+                var total = received.GetValueOrDefault(item.ProductId) + item.QuantityReceived;
+                if (total > line.Quantity)
+                    throw new InvalidOperationException($"La cantidad recibida del producto {item.ProductId} supera lo pendiente en la OC-{po.OrderNumber}.");
+                received[item.ProductId] = total;
+
+                var product = await _context.Products.FindAsync(item.ProductId)
+                              ?? throw new InvalidOperationException($"Producto {item.ProductId} no existe");
+
+                // A. Generar Movimiento Físico
+                var movement = new StockMovement
+                {
+                    Id = Guid.NewGuid(),
+                    CompanyId = receipt.CompanyId,
+                    BranchId = receipt.TargetBranchId,
+                    SourceWarehouseId = null,
+                    TargetWarehouseId = receipt.TargetWarehouseId == Guid.Empty ? null : receipt.TargetWarehouseId,
+                    ProductId = item.ProductId,
+                    Date = receipt.ReceptionDate,
+                    Quantity = item.QuantityReceived,
+                    UnitCost = line.UnitPrice,
+                    MovementType = StockMovementType.PurchaseReception,
+                    Reference = receipt.RemitoNumber,
+                    Description = $"Ingreso OC-{po.OrderNumber}",
+                    RelatedGoodsReceiptId = receipt.Id,
+                    ProjectId = po.ProjectId
+                };
+                _context.StockMovements.Add(movement);
+
+                // B. ACTUALIZACIÓN FINANCIERA (PPP)
+                // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
+                decimal newQuantity = product.Stock + item.QuantityReceived;
+                product.CostPrice = product.Stock > 0
+                    ? (product.Stock * product.CostPrice + item.QuantityReceived * line.UnitPrice) / newQuantity
+                    : line.UnitPrice;
+                product.Stock = newQuantity; // Actualizamos caché
             }
         }
 

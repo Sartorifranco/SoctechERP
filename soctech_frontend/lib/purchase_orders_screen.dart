@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class PurchaseOrdersScreen extends StatefulWidget {
   const PurchaseOrdersScreen({super.key});
@@ -70,7 +71,11 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
 
     if (confirm == true) {
       try {
-        final response = await http.put(Uri.parse('$baseUrl/PurchaseOrders/$id/receive'));
+        final token = (await SharedPreferences.getInstance()).getString('jwt_token');
+        final response = await http.put(
+          Uri.parse('$baseUrl/PurchaseOrders/$id/receive'),
+          headers: {if (token != null) "Authorization": "Bearer $token"},
+        );
         
         if (response.statusCode == 200) {
           await fetchData(); // Recargar lista

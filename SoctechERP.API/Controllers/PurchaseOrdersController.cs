@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
-using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Security;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -11,10 +13,12 @@ namespace SoctechERP.API.Controllers
     public class PurchaseOrdersController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly LogisticsService _logisticsService;
 
-        public PurchaseOrdersController(AppDbContext context)
+        public PurchaseOrdersController(AppDbContext context, LogisticsService logisticsService)
         {
             _context = context;
+            _logisticsService = logisticsService;
         }
 
         // GET: Listar órdenes
@@ -49,52 +53,25 @@ namespace SoctechERP.API.Controllers
         }
 
         // PUT: RECIBIR MERCADERÍA
+        [Authorize]
         [HttpPut("{id}/receive")]
         public async Task<IActionResult> ReceiveOrder(Guid id)
         {
-            var order = await _context.PurchaseOrders
-                                      .Include(o => o.Items)
-                                      .FirstOrDefaultAsync(o => o.Id == id);
-            
-            if (order == null) return NotFound("Orden no encontrada.");
+            if (User.GetUserId() is not Guid userId) return Unauthorized();
 
-            // Validar estado
-            if (order.Status == "Received" || order.Status == "Finished") 
-                return BadRequest($"Esta orden ya fue procesada (Estado: {order.Status}).");
-
-            if (order.Items == null || !order.Items.Any()) return BadRequest("La orden no tiene ítems.");
-
-            order.Status = "Received";
-
-            foreach (var item in order.Items)
+            try
             {
-                // 1. Movimiento de Stock
-                var movement = new StockMovement
-                {
-                    ProductId = item.ProductId,
-                    ProjectId = order.ProjectId, // Imputamos a la obra si existe
-                    Quantity = (decimal)item.Quantity, 
-                    
-                    // CORRECCIÓN: Usamos Enum
-                    MovementType = StockMovementType.PurchaseReception,
-                    
-                    UnitCost = item.UnitPrice,
-                    Date = DateTime.UtcNow,
-                    Description = $"Recepción OC: {order.OrderNumber}"
-                };
-                _context.StockMovements.Add(movement);
-
-                // 2. Actualizar Stock Físico (Legacy)
-                var product = await _context.Products.FindAsync(item.ProductId);
-                if (product != null)
-                {
-                    product.Stock += (decimal)item.Quantity;
-                    if (item.UnitPrice > 0) product.CostPrice = item.UnitPrice; 
-                }
+                var receipt = await _logisticsService.ReceivePurchaseOrderAsync(id, userId);
+                return Ok(new { message = "Orden recibida y Stock actualizado correctamente", orderId = id, receiptId = receipt.Id });
             }
-
-            await _context.SaveChangesAsync();
-            return Ok(new { message = "Orden recibida y Stock actualizado correctamente", orderId = order.Id });
+            catch (UnauthorizedAccessException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
         }
     }
 }

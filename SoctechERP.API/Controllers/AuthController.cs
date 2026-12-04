@@ -1,11 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
@@ -57,7 +57,7 @@ namespace SoctechERP.API.Controllers
 
             // 4. Generar Token JWT
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456"); 
+            var key = JwtSigningKey.Get(_config);
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
@@ -89,6 +89,10 @@ namespace SoctechERP.API.Controllers
         {
             if (await _context.Users.AnyAsync(u => u.Username == user.Username))
                 return BadRequest("El usuario ya existe.");
+
+            // Sólo un SuperAdmin asigna roles distintos de "User" (salvo el primer usuario del sistema).
+            if (user.Role != "User" && await _context.Users.AnyAsync() && !await CallerIsSuperAdminAsync())
+                return StatusCode(StatusCodes.Status403Forbidden, "Sólo un SuperAdmin puede asignar ese rol.");
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
@@ -131,6 +135,9 @@ namespace SoctechERP.API.Controllers
         [HttpPost("permissions/{userId}")]
         public async Task<IActionResult> UpdatePermissions(Guid userId, [FromBody] List<Guid> moduleIds)
         {
+            if (!await CallerIsSuperAdminAsync())
+                return StatusCode(StatusCodes.Status403Forbidden, "Sólo un SuperAdmin puede modificar permisos.");
+
             // Borramos permisos anteriores
             var existing = _context.UserPermissions.Where(p => p.UserId == userId);
             _context.UserPermissions.RemoveRange(existing);
@@ -148,6 +155,12 @@ namespace SoctechERP.API.Controllers
 
             await _context.SaveChangesAsync();
             return Ok("Permisos actualizados correctamente");
+        }
+
+        private async Task<bool> CallerIsSuperAdminAsync()
+        {
+            if (HttpContext?.User.GetUserId() is not Guid callerId) return false;
+            return await _context.Users.AnyAsync(u => u.Id == callerId && u.Role == "SuperAdmin");
         }
     }
 }
