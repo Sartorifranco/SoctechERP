@@ -62,6 +62,7 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddScoped<AiAssistant>();
 builder.Services.AddScoped<AiInvoiceScanner>();
 builder.Services.AddScoped<LogisticsService>();
+builder.Services.AddScoped<ConsumptionApprovalService>();
 builder.Services.AddScoped<PurchaseValidationService>();
 builder.Services.AddScoped<ProjectsService>();
 

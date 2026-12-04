@@ -14,11 +14,13 @@ namespace SoctechERP.API.Controllers
     public class InventoryController : ControllerBase
     {
         private readonly LogisticsService _logisticsService;
+        private readonly ConsumptionApprovalService _approvalService;
         private readonly AppDbContext _context;
 
-        public InventoryController(LogisticsService logisticsService, AppDbContext context)
+        public InventoryController(LogisticsService logisticsService, ConsumptionApprovalService approvalService, AppDbContext context)
         {
             _logisticsService = logisticsService;
+            _approvalService = approvalService;
             _context = context;
         }
 
@@ -31,11 +33,12 @@ namespace SoctechERP.API.Controllers
 
             try
             {
-                // Auditoría: Forzamos el usuario del Token si no viene
-                // var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-                // if (Guid.TryParse(userId, out Guid uid)) withdrawal.RequestedByUserId = uid;
+                // Auditoría: Forzamos el usuario del Token
+                var requesterId = ConsumptionApprovalService.GetUserId(User);
+                if (requesterId.HasValue) withdrawal.RequestedByUserId = requesterId.Value;
 
-                var result = await _logisticsService.ProcessWithdrawalAsync(withdrawal);
+                var approverId = await _approvalService.ResolveApproverAsync(User);
+                var result = await _logisticsService.ProcessWithdrawalAsync(withdrawal, approverId);
                 return Ok(new { Message = "Vale procesado exitosamente.", ValeNumber = result.WithdrawalNumber });
             }
             catch (Exception ex)
