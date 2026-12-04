@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SoctechERP.API.Services;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Authorize]
     public class AiController : ControllerBase
     {
         private readonly AiAssistant _aiAssistant;
@@ -29,6 +32,7 @@ namespace SoctechERP.API.Controllers
             return Ok(new { answer = response });
         }
 
+        [RequireModule(Modules.PurchaseOrders)]
         [HttpPost("scan-invoice")]
         public async Task<IActionResult> ScanInvoice(IFormFile file)
         {

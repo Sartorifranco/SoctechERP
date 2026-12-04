@@ -2,11 +2,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")] // La ruta será: api/companies
     [ApiController]
+    [RequireModule(Modules.AdminUsers)]
     public class CompaniesController : ControllerBase
     {
         private readonly AppDbContext _context;

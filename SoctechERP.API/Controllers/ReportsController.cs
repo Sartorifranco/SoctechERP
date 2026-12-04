@@ -3,11 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [RequireModule(Modules.Projects)]
     public class ReportsController : ControllerBase
     {
         private readonly AppDbContext _context;

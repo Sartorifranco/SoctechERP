@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Security;
 
 [Route("api/[controller]")]
 [ApiController]
+[Authorize]
 public class ProductsController : ControllerBase
 {
     private readonly AppDbContext _context;
@@ -14,6 +17,7 @@ public class ProductsController : ControllerBase
         _context = context;
     }
 
+    [RequireModule(Modules.Projects, Modules.StockIn, Modules.StockOut, Modules.PurchaseOrders)]
     [HttpGet]
     public async Task<ActionResult<IEnumerable<Product>>> GetProducts()
     {
@@ -21,6 +25,7 @@ public class ProductsController : ControllerBase
     }
 
     // ESTE ES EL MÉTODO QUE NECESITAS PARA CREAR
+    [RequireModule(Modules.Projects)]
     [HttpPost]
     public async Task<ActionResult<Product>> PostProduct(Product product)
     {

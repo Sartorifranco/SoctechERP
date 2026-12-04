@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:ui'; // Necesario para el ScrollBehavior
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'utils/api_http.dart' as http;
 import 'package:intl/intl.dart';
 
 class TreasuryScreen extends StatefulWidget {

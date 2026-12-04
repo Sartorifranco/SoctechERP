@@ -5,6 +5,7 @@ using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Services;
 using System.Security.Claims;
+using SoctechERP.API.Security;
 
 namespace SoctechERP.API.Controllers
 {
@@ -24,6 +25,7 @@ namespace SoctechERP.API.Controllers
 
         // POST: api/Inventory/withdraw
         // Acción: Generar Vale de Salida (Descuenta stock e imputa costo a obra)
+        [RequireModule(Modules.StockOut)]
         [HttpPost("withdraw")]
         public async Task<IActionResult> CreateWithdrawal([FromBody] StockWithdrawal withdrawal)
         {
@@ -46,6 +48,7 @@ namespace SoctechERP.API.Controllers
 
         // GET: api/Inventory/stock/{warehouseId}
         // Acción: Ver qué hay en el depósito antes de pedir
+        [RequireModule(Modules.StockIn, Modules.StockOut)]
         [HttpGet("stock/{warehouseId}")]
         public async Task<IActionResult> GetStock(Guid warehouseId)
         {
