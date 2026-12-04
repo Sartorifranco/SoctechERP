@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
+using SoctechERP.API.Security;
 using SoctechERP.API.Services;
-using System.Security.Claims;
 
 namespace SoctechERP.API.Controllers
 {
@@ -54,8 +54,7 @@ namespace SoctechERP.API.Controllers
             try
             {
                 // Auditoría: Identificamos quién recibe la carga
-                var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-                if (Guid.TryParse(userIdStr, out Guid userId)) receipt.ReceivedByUserId = userId;
+                if (User.GetUserId() is Guid userId) receipt.ReceivedByUserId = userId;
 
                 receipt.Status = ReceiptStatus.Draft; // Siempre nace como borrador
                 receipt.ReceptionDate = DateTime.UtcNow;
@@ -86,10 +85,16 @@ namespace SoctechERP.API.Controllers
         [HttpPost("{id}/confirm")]
         public async Task<IActionResult> ConfirmReceipt(Guid id)
         {
+            if (User.GetUserId() is not Guid userId) return Unauthorized();
+
             try
             {
-                await _logisticsService.ConfirmReceiptAsync(id);
+                await _logisticsService.ConfirmReceiptAsync(id, userId);
                 return Ok(new { Message = "Recepción confirmada. Stock actualizado y valorizado." });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { Error = ex.Message });
             }
             catch (Exception ex)
             {
