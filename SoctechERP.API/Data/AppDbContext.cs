@@ -82,6 +82,9 @@ namespace SoctechERP.API.Data
             modelBuilder.Entity<ProductStock>()
                 .HasIndex(ps => new { ps.ProductId, ps.WarehouseId }).IsUnique();
 
+            // Evita que dos movimientos simultáneos validen fondos contra el mismo saldo.
+            modelBuilder.Entity<Wallet>().Property(w => w.Balance).IsConcurrencyToken();
+
             // PRECISIONES (Evitar errores de redondeo)
             var decimalProps = new[] { 
                 "CostPrice", "UnitPrice", "Stock", "Quantity", "Budget", 
