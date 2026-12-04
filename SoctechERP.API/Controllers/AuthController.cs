@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -11,8 +12,12 @@ namespace SoctechERP.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize(Roles = SuperAdminRole)]
     public class AuthController : ControllerBase
     {
+        private const string SuperAdminRole = "SuperAdmin";
+        private static readonly string[] AssignableRoles = { "User", "Admin", SuperAdminRole };
+
         private readonly AppDbContext _context;
         private readonly IConfiguration _config;
 
@@ -23,6 +28,7 @@ namespace SoctechERP.API.Controllers
         }
 
         // --- LOGIN: Devuelve Token + Lista de Permisos ---
+        [AllowAnonymous]
         [HttpPost("login")]
         public async Task<IActionResult> Login(LoginDto request)
         {
@@ -83,16 +89,30 @@ namespace SoctechERP.API.Controllers
             });
         }
 
-        // --- REGISTRO BÁSICO ---
+        // --- ALTA DE USUARIOS (solo SuperAdmin) ---
         [HttpPost("register")]
-        public async Task<IActionResult> Register(User user)
+        public async Task<IActionResult> Register(RegisterUserDto request)
         {
-            if (await _context.Users.AnyAsync(u => u.Username == user.Username))
+            if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password))
+                return BadRequest("Usuario y contraseña son obligatorios.");
+
+            var role = string.IsNullOrWhiteSpace(request.Role) ? "User" : request.Role;
+            if (!AssignableRoles.Contains(role))
+                return BadRequest("Rol inválido.");
+
+            if (await _context.Users.AnyAsync(u => u.Username == request.Username))
                 return BadRequest("El usuario ya existe.");
+
+            var user = new User
+            {
+                Username = request.Username,
+                Password = request.Password,
+                Role = role
+            };
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
-            return Ok(user);
+            return Ok(new { user.Id, user.Username, user.Role });
         }
         
         // --- UTILIDADES PARA EL FRONTEND ---
