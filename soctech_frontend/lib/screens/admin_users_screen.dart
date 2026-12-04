@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AdminUsersScreen extends StatefulWidget {
   const AdminUsersScreen({super.key});
@@ -27,12 +28,22 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     _loadInitialData();
   }
 
+  Future<Map<String, String>> _authHeaders() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('jwt_token') ?? '';
+    return {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer $token",
+    };
+  }
+
   Future<void> _loadInitialData() async {
     setState(() => isLoading = true);
     try {
+      final headers = await _authHeaders();
       final responses = await Future.wait([
-        http.get(Uri.parse('$baseUrl/users')),
-        http.get(Uri.parse('$baseUrl/modules')),
+        http.get(Uri.parse('$baseUrl/users'), headers: headers),
+        http.get(Uri.parse('$baseUrl/modules'), headers: headers),
       ]);
 
       if (responses[0].statusCode == 200 && responses[1].statusCode == 200) {
@@ -51,7 +62,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   Future<void> _loadUserPermissions(String userId) async {
     // No ponemos isLoading global para no bloquear la UI entera, solo el panel derecho si quisiéramos
     try {
-      final res = await http.get(Uri.parse('$baseUrl/permissions/$userId'));
+      final res = await http.get(Uri.parse('$baseUrl/permissions/$userId'), headers: await _authHeaders());
       if (res.statusCode == 200) {
         List<dynamic> data = json.decode(res.body);
         setState(() {
@@ -70,7 +81,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/permissions/$selectedUserId'),
-        headers: {"Content-Type": "application/json"},
+        headers: await _authHeaders(),
         body: json.encode(userEnabledModuleIds),
       );
 
@@ -141,7 +152,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/register'),
-        headers: {"Content-Type": "application/json"},
+        headers: await _authHeaders(),
         body: json.encode({
           "username": username,
           "password": password,
