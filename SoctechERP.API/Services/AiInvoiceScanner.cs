@@ -1,15 +1,24 @@
-using System.Text;
 using System.Text.Json;
 
 namespace SoctechERP.API.Services
 {
     public class AiInvoiceScanner
     {
-        // TU CLAVE (La misma del chat)
-        private readonly string _apiKey = "AIzaSyAfjsPjApA__1GkGPHD4nZL_med05sWItw"; 
+        private readonly GeminiClient _gemini;
+
+        public AiInvoiceScanner(GeminiClient gemini)
+        {
+            _gemini = gemini;
+        }
 
         public async Task<ScanResult?> ScanInvoice(IFormFile file)
         {
+            if (!_gemini.IsConfigured)
+            {
+                Console.WriteLine("[SCANNER] Gemini:ApiKey no está configurada.");
+                return null;
+            }
+
             try 
             {
                 // 1. Detección manual del tipo de imagen (CORRECCIÓN CRÍTICA)
@@ -32,10 +41,7 @@ namespace SoctechERP.API.Services
 
                 Console.WriteLine($"[SCANNER] Enviando imagen: {file.FileName} como {mimeType}");
 
-                // 3. URL Gemini
-                string url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={_apiKey}";
-
-                // 4. Prompt Estricto
+                // 3. Prompt Estricto
                 var requestBody = new
                 {
                     contents = new[]
@@ -51,11 +57,8 @@ namespace SoctechERP.API.Services
                     }
                 };
 
-                using var client = new HttpClient();
-                var content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-
-                // 5. Enviar a Google
-                var response = await client.PostAsync(url, content);
+                // 4. Enviar a Google
+                using var response = await _gemini.GenerateContentAsync(requestBody);
                 var jsonString = await response.Content.ReadAsStringAsync();
 
                 if (!response.IsSuccessStatusCode) 
@@ -64,7 +67,7 @@ namespace SoctechERP.API.Services
                     return null;
                 }
 
-                // 6. Parsear respuesta con cirugía
+                // 5. Parsear respuesta con cirugía
                 using var doc = JsonDocument.Parse(jsonString);
                 
                 if (!doc.RootElement.TryGetProperty("candidates", out var candidates)) return null;

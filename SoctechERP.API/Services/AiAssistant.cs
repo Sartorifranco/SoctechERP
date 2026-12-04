@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
@@ -8,16 +7,19 @@ namespace SoctechERP.API.Services
     public class AiAssistant
     {
         private readonly AppDbContext _context;
-        // TU CLAVE QUE SABEMOS QUE FUNCIONA
-        private readonly string _apiKey = "AIzaSyAfjsPjApA__1GkGPHD4nZL_med05sWItw";
+        private readonly GeminiClient _gemini;
 
-        public AiAssistant(AppDbContext context)
+        public AiAssistant(AppDbContext context, GeminiClient gemini)
         {
             _context = context;
+            _gemini = gemini;
         }
 
         public async Task<string> AskJarvis(string userQuestion)
         {
+            if (!_gemini.IsConfigured)
+                return "El servicio de IA no está configurado (falta Gemini:ApiKey).";
+
             // 1. INTENTAR OBTENER DATOS DEL ERP (BLINDADO)
             string contextText = "No hay datos del sistema disponibles por error de BD.";
             try 
@@ -35,9 +37,6 @@ namespace SoctechERP.API.Services
             // 2. LLAMAR A GOOGLE
             try 
             {
-                // URL QUE CONFIRMAMOS QUE FUNCIONA
-                string url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={_apiKey}";
-                
                 var requestBody = new
                 {
                     contents = new[]
@@ -46,10 +45,7 @@ namespace SoctechERP.API.Services
                     }
                 };
 
-                using var client = new HttpClient();
-                var content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-
-                var response = await client.PostAsync(url, content);
+                using var response = await _gemini.GenerateContentAsync(requestBody);
                 var jsonString = await response.Content.ReadAsStringAsync();
 
                 if (!response.IsSuccessStatusCode)

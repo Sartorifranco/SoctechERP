@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart'; 
+import 'package:shared_preferences/shared_preferences.dart';
 
 class InvoiceEntryScreen extends StatefulWidget {
   const InvoiceEntryScreen({super.key});
@@ -126,6 +127,8 @@ class _InvoiceEntryScreenState extends State<InvoiceEntryScreen> {
       // ✅ CORRECCIÓN AQUÍ: Apuntamos al nuevo controlador 'api/Ai/scan-invoice'
       // -----------------------------------------------------------------------
       var request = http.MultipartRequest('POST', Uri.parse('http://localhost:5064/api/Ai/scan-invoice'));
+      final prefs = await SharedPreferences.getInstance();
+      request.headers['Authorization'] = 'Bearer ${prefs.getString('jwt_token') ?? ''}';
       request.files.add(await http.MultipartFile.fromPath('file', image.path));
 
       var streamedResponse = await request.send();
