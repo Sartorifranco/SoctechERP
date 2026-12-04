@@ -92,14 +92,34 @@ namespace SoctechERP.API.Services
         }
 
         // --- 2. SALIDA (VALE DE CONSUMO) ---
-        public async Task<StockWithdrawal> ProcessWithdrawalAsync(StockWithdrawal withdrawal)
+        // approverUserId debe venir de ConsumptionApprovalService (Supervisor verificado en servidor).
+        public async Task<StockWithdrawal> ProcessWithdrawalAsync(StockWithdrawal withdrawal, Guid? approverUserId)
         {
+            // El aprobador enviado por el cliente se descarta siempre.
+            withdrawal.ApprovedByUserId = approverUserId;
+
             using var transaction = await _context.Database.BeginTransactionAsync();
 
             try
             {
                 // Validación de integridad
                 if (!withdrawal.Items.Any()) throw new Exception("El vale está vacío.");
+
+                // 1. Validar todo el vale (Stock + Seguridad ABC) antes de tocar stock o costos
+                var products = new Dictionary<Guid, Product>();
+                foreach (var line in withdrawal.Items.GroupBy(i => i.ProductId))
+                {
+                    var product = await _context.Products.FindAsync(line.Key);
+                    if (product == null) throw new Exception($"Producto {line.Key} no existe");
+
+                    if (product.RequiresConsumptionControl && withdrawal.ApprovedByUserId == null)
+                        throw new Exception(ConsumptionApprovalService.MissingApprovalMessage(product.Name));
+
+                    if (product.Stock < line.Sum(i => i.Quantity))
+                        throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
+
+                    products[product.Id] = product;
+                }
 
                 // Generamos número si no viene (Simulado)
                 if (string.IsNullOrEmpty(withdrawal.WithdrawalNumber))
@@ -111,18 +131,9 @@ namespace SoctechERP.API.Services
 
                 foreach (var item in withdrawal.Items)
                 {
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
+                    var product = products[item.ProductId];
 
-                    // 1. Validar Stock
-                    if (product.Stock < item.Quantity)
-                        throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
-
-                    // 2. Validar Seguridad ABC (Híbrido)
-                    if (product.RequiresConsumptionControl && withdrawal.ApprovedByUserId == null)
-                        throw new Exception($"El producto {product.Name} requiere autorización de Supervisor (Clase A).");
-
-                    // 3. Generar Movimiento de Salida (Gasto)
+                    // 2. Generar Movimiento de Salida (Gasto)
                     // Usamos el CostPrice actual (que es el PPP calculado en la entrada)
                     decimal costAtExit = product.CostPrice;
 
@@ -148,16 +159,16 @@ namespace SoctechERP.API.Services
 
                     _context.StockMovements.Add(movement);
 
-                    // 4. Actualizar Item del Vale (Snapshot financiero)
+                    // 3. Actualizar Item del Vale (Snapshot financiero)
                     item.UnitCostSnapshot = costAtExit;
                     item.TotalCost = costAtExit * item.Quantity;
                     item.ProductName = product.Name; 
 
-                    // 5. Actualizar Stock Caché
+                    // 4. Actualizar Stock Caché
                     product.Stock -= item.Quantity;
                     _context.Products.Update(product);
 
-                    // 6. Actualizar Costo Real de la Fase (Dashboard)
+                    // 5. Actualizar Costo Real de la Fase (Dashboard)
                     var phase = await _context.ProjectPhases.FindAsync(withdrawal.ProjectPhaseId);
                     if (phase != null)
                     {

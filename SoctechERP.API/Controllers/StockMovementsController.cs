@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -30,10 +31,12 @@ namespace SoctechERP.API.Controllers
     public class StockMovementsController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly ConsumptionApprovalService _approvalService;
 
-        public StockMovementsController(AppDbContext context)
+        public StockMovementsController(AppDbContext context, ConsumptionApprovalService approvalService)
         {
             _context = context;
+            _approvalService = approvalService;
         }
 
         [HttpPost]
@@ -71,9 +74,20 @@ namespace SoctechERP.API.Controllers
                 Reference = dto.Reference
             };
 
+            var approverId = await _approvalService.ResolveApproverAsync(User);
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try 
             {
+                // Seguridad ABC: las salidas de productos Clase A requieren Supervisor
+                if (movementType == StockMovementType.ProjectConsumption || movementType == StockMovementType.StockWithdrawal)
+                {
+                    var product = await _context.Products.FindAsync(movement.ProductId);
+                    if (product == null) throw new Exception($"Producto no encontrado ID: {movement.ProductId}");
+                    if (product.RequiresConsumptionControl && approverId == null)
+                        throw new Exception(ConsumptionApprovalService.MissingApprovalMessage(product.Name));
+                }
+
                 // A. RECEPCIÓN (Suma)
                 if (movementType == StockMovementType.PurchaseReception && movement.TargetWarehouseId.HasValue)
                 {
