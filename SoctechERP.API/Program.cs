@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json.Serialization; // <--- NECESARIO PARA TRADUCIR ENUMS
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +27,8 @@ builder.Services.AddCors(options =>
 });
 
 // 3. SEGURIDAD JWT
-var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456");
+var jwtSigningKey = JwtSigningKey.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(jwtSigningKey);
 builder.Services.AddAuthentication(x =>
 {
     x.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -41,7 +41,7 @@ builder.Services.AddAuthentication(x =>
     x.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKey = jwtSigningKey.Key,
         ValidateIssuer = false,
         ValidateAudience = false
     };
@@ -59,6 +59,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 // INYECCIÓN DE DEPENDENCIAS
+builder.Services.AddHttpClient<GeminiClient>();
 builder.Services.AddScoped<AiAssistant>();
 builder.Services.AddScoped<AiInvoiceScanner>();
 builder.Services.AddScoped<LogisticsService>();

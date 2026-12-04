@@ -1,11 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -13,13 +13,21 @@ namespace SoctechERP.API.Controllers
     [ApiController]
     public class AuthController : ControllerBase
     {
+        private const string UserAdminModuleCode = "ADMIN_USERS";
+
+        // Serializes the "is this the first user?" check with the insert, so concurrent anonymous
+        // requests cannot each create an account while the user table is empty.
+        private static readonly SemaphoreSlim RegistrationLock = new(1, 1);
+
         private readonly AppDbContext _context;
         private readonly IConfiguration _config;
+        private readonly JwtSigningKey _jwtSigningKey;
 
-        public AuthController(AppDbContext context, IConfiguration config)
+        public AuthController(AppDbContext context, IConfiguration config, JwtSigningKey jwtSigningKey)
         {
             _context = context;
             _config = config;
+            _jwtSigningKey = jwtSigningKey;
         }
 
         // --- LOGIN: Devuelve Token + Lista de Permisos ---
@@ -57,7 +65,6 @@ namespace SoctechERP.API.Controllers
 
             // 4. Generar Token JWT
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456"); 
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
@@ -68,7 +75,7 @@ namespace SoctechERP.API.Controllers
                     new Claim("Id", user.Id.ToString())
                 }),
                 Expires = DateTime.UtcNow.AddDays(7),
-                SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+                SigningCredentials = new SigningCredentials(_jwtSigningKey.Key, SecurityAlgorithms.HmacSha256Signature)
             };
 
             var token = tokenHandler.CreateToken(tokenDescriptor);
@@ -83,16 +90,50 @@ namespace SoctechERP.API.Controllers
             });
         }
 
-        // --- REGISTRO BÁSICO ---
+        // --- REGISTRO ---
+        // Anónimo solo mientras no existe ningún usuario (alta del primer administrador).
+        // Después, solo un SuperAdmin o un usuario con el módulo ADMIN_USERS puede crear usuarios.
         [HttpPost("register")]
         public async Task<IActionResult> Register(User user)
         {
-            if (await _context.Users.AnyAsync(u => u.Username == user.Username))
-                return BadRequest("El usuario ya existe.");
+            await RegistrationLock.WaitAsync();
+            try
+            {
+                var isFirstUser = !await _context.Users.AnyAsync();
+                if (!isFirstUser && !await CallerCanManageUsersAsync())
+                {
+                    return HttpContext.User.Identity?.IsAuthenticated == true ? Forbid() : Unauthorized();
+                }
 
-            _context.Users.Add(user);
-            await _context.SaveChangesAsync();
-            return Ok(user);
+                if (await _context.Users.AnyAsync(u => u.Username == user.Username))
+                    return BadRequest("El usuario ya existe.");
+
+                _context.Users.Add(user);
+                await _context.SaveChangesAsync();
+                return Ok(user);
+            }
+            finally
+            {
+                RegistrationLock.Release();
+            }
+        }
+
+        private async Task<bool> CallerCanManageUsersAsync()
+        {
+            if (!Guid.TryParse(HttpContext.User.FindFirst("Id")?.Value, out var callerId))
+                return false;
+
+            var caller = await _context.Users.FirstOrDefaultAsync(u => u.Id == callerId);
+            if (caller == null)
+                return false;
+
+            if (caller.Role == "SuperAdmin")
+                return true;
+
+            return await _context.UserPermissions
+                .Where(p => p.UserId == callerId && p.IsEnabled)
+                .Join(_context.SystemModules, perm => perm.ModuleId, mod => mod.Id, (perm, mod) => mod.Code)
+                .AnyAsync(code => code == UserAdminModuleCode);
         }
         
         // --- UTILIDADES PARA EL FRONTEND ---
