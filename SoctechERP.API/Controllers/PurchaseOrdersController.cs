@@ -64,16 +64,27 @@ namespace SoctechERP.API.Controllers
 
             if (order.Items == null || !order.Items.Any()) return BadRequest("La orden no tiene ítems.");
 
+            var lines = new List<(PurchaseOrderItem Item, decimal Quantity)>();
+            foreach (var item in order.Items)
+            {
+                decimal quantity;
+                try { quantity = (decimal)item.Quantity; }
+                catch (OverflowException) { return BadRequest("La cantidad de cada ítem debe ser un número válido."); }
+
+                if (quantity <= 0) return BadRequest("La cantidad de cada ítem debe ser mayor a cero.");
+                lines.Add((item, quantity));
+            }
+
             order.Status = "Received";
 
-            foreach (var item in order.Items)
+            foreach (var (item, quantity) in lines)
             {
                 // 1. Movimiento de Stock
                 var movement = new StockMovement
                 {
                     ProductId = item.ProductId,
                     ProjectId = order.ProjectId, // Imputamos a la obra si existe
-                    Quantity = (decimal)item.Quantity, 
+                    Quantity = quantity, 
                     
                     // CORRECCIÓN: Usamos Enum
                     MovementType = StockMovementType.PurchaseReception,
@@ -88,7 +99,7 @@ namespace SoctechERP.API.Controllers
                 var product = await _context.Products.FindAsync(item.ProductId);
                 if (product != null)
                 {
-                    product.Stock += (decimal)item.Quantity;
+                    product.Stock += quantity;
                     if (item.UnitPrice > 0) product.CostPrice = item.UnitPrice; 
                 }
             }

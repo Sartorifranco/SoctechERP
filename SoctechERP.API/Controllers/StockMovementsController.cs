@@ -54,6 +54,12 @@ namespace SoctechERP.API.Controllers
                 return BadRequest($"Tipo de movimiento '{dto.MovementType}' no reconocido.");
             }
 
+            // La dirección del movimiento la define el tipo, no el signo: una cantidad negativa invertiría la operación.
+            if (dto.Quantity <= 0)
+            {
+                return BadRequest("La cantidad debe ser mayor a cero.");
+            }
+
             var movement = new StockMovement
             {
                 Id = Guid.NewGuid(),
@@ -108,6 +114,7 @@ namespace SoctechERP.API.Controllers
 
         private async Task AddStockAsync(Guid productId, Guid warehouseId, decimal qty)
         {
+            if (qty <= 0) throw new ArgumentOutOfRangeException(nameof(qty), "La cantidad debe ser mayor a cero.");
             var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
             if (stock == null) {
                 stock = new ProductStock { ProductId = productId, WarehouseId = warehouseId, Quantity = 0 };
@@ -118,6 +125,7 @@ namespace SoctechERP.API.Controllers
 
         private async Task RemoveStockAsync(Guid productId, Guid warehouseId, decimal qty)
         {
+            if (qty <= 0) throw new ArgumentOutOfRangeException(nameof(qty), "La cantidad debe ser mayor a cero.");
             var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
             if (stock == null || stock.Quantity < qty) throw new Exception($"Stock insuficiente. Disponible: {stock?.Quantity ?? 0}");
             stock.Quantity -= qty;
