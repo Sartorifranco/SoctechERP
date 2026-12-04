@@ -1,11 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -15,11 +15,13 @@ namespace SoctechERP.API.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IConfiguration _config;
+        private readonly JwtSettings _jwt;
 
-        public AuthController(AppDbContext context, IConfiguration config)
+        public AuthController(AppDbContext context, IConfiguration config, JwtSettings jwt)
         {
             _context = context;
             _config = config;
+            _jwt = jwt;
         }
 
         // --- LOGIN: Devuelve Token + Lista de Permisos ---
@@ -57,7 +59,6 @@ namespace SoctechERP.API.Controllers
 
             // 4. Generar Token JWT
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456"); 
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
@@ -67,8 +68,10 @@ namespace SoctechERP.API.Controllers
                     new Claim(ClaimTypes.Role, user.Role),
                     new Claim("Id", user.Id.ToString())
                 }),
-                Expires = DateTime.UtcNow.AddDays(7),
-                SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+                Issuer = _jwt.Issuer,
+                Audience = _jwt.Audience,
+                Expires = DateTime.UtcNow.AddHours(8),
+                SigningCredentials = new SigningCredentials(_jwt.SigningKey, SecurityAlgorithms.HmacSha256)
             };
 
             var token = tokenHandler.CreateToken(tokenDescriptor);
