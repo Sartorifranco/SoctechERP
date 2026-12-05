@@ -92,8 +92,16 @@ namespace SoctechERP.API.Services
         }
 
         // --- 2. SALIDA (VALE DE CONSUMO) ---
-        public async Task<StockWithdrawal> ProcessWithdrawalAsync(StockWithdrawal withdrawal)
+        public async Task<StockWithdrawal> ProcessWithdrawalAsync(StockWithdrawal withdrawal, Guid requestedByUserId)
         {
+            if (requestedByUserId == Guid.Empty) throw new ArgumentException("Se requiere el usuario que solicita.", nameof(requestedByUserId));
+
+            // Una autorización solo puede firmarla el propio usuario autenticado
+            if (withdrawal.ApprovedByUserId != null && withdrawal.ApprovedByUserId != requestedByUserId)
+                throw new UnauthorizedAccessException("La autorización debe registrarla el propio supervisor con su sesión.");
+
+            withdrawal.RequestedByUserId = requestedByUserId;
+
             using var transaction = await _context.Database.BeginTransactionAsync();
 
             try
