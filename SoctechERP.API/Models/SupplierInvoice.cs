@@ -9,6 +9,9 @@ namespace SoctechERP.API.Models
     [Table("SupplierInvoices")]
     public class SupplierInvoice
     {
+        // Unique (ProviderId, normalized InvoiceNumber) for non-voided bills; created by migration UniqueOpenSupplierInvoiceNumber.
+        public const string OpenNumberIndexName = "IX_SupplierInvoices_ProviderId_InvoiceNumber_Open";
+
         [Key]
         public Guid Id { get; set; }
 

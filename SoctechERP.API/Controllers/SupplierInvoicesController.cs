@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
@@ -35,6 +36,7 @@ namespace SoctechERP.API.Controllers
                 // 1. Configuración Inicial
                 invoice.Id = Guid.NewGuid();
                 invoice.CreatedAt = DateTime.UtcNow;
+                invoice.Status = InvoiceStatus.Draft;
                 
                 var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 if (Guid.TryParse(userIdStr, out Guid userId)) invoice.CreatedByUserId = userId;
@@ -59,6 +61,14 @@ namespace SoctechERP.API.Controllers
                     Status = finalStatus.ToString(), // "MatchedOK" o "BlockedByVariance"
                     Warning = finalStatus == InvoiceStatus.BlockedByVariance ? "⚠️ BLOQUEADA por diferencia de precio." : null
                 });
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: SupplierInvoice.OpenNumberIndexName
+            })
+            {
+                return Conflict(new { Error = $"La factura {invoice.InvoiceNumber} de este proveedor ya fue cargada." });
             }
             catch (Exception ex)
             {
