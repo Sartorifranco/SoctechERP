@@ -34,8 +34,9 @@ namespace SoctechERP.API.Controllers
                                    {
                                        ProdId = p.Id,
                                        ProdName = p.Name,
-                                       Quantity = Math.Abs((double)m.Quantity), 
-                                       UnitCost = p.CostPrice, 
+                                       Quantity = m.Quantity,
+                                       // Costo histórico guardado en el movimiento, no el costo actual del producto
+                                       UnitCost = m.UnitCost,
                                        Description = m.Description, 
                                        Date = m.Date
                                    }).ToListAsync();
@@ -44,19 +45,20 @@ namespace SoctechERP.API.Controllers
             decimal totalSpent = 0;
             var details = new List<object>();
 
-            var grouped = movements.GroupBy(m => m.ProdName);
+            var grouped = movements.GroupBy(m => new { m.ProdId, m.ProdName });
 
             foreach (var group in grouped)
             {
-                double totalQty = group.Sum(x => x.Quantity);
-                decimal avgCost = (decimal)group.First().UnitCost; 
-                decimal subTotal = (decimal)totalQty * avgCost;
+                decimal totalQtyDec = group.Sum(x => Math.Abs(x.Quantity));
+                decimal subTotal = group.Sum(x => Math.Abs(x.Quantity) * x.UnitCost);
+                decimal avgCost = totalQtyDec != 0 ? subTotal / totalQtyDec : 0;
+                double totalQty = (double)totalQtyDec;
 
                 totalSpent += subTotal;
 
                 details.Add(new 
                 {
-                    ProductName = group.Key,
+                    ProductName = group.Key.ProdName,
                     TotalQuantity = totalQty,
                     AvgCost = avgCost,
                     SubTotal = subTotal
