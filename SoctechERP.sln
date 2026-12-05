@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoctechERP.API", "SoctechERP.API\SoctechERP.API.csproj", "{52B4CD4C-C4D9-449E-ACBB-B48ED6C52D1B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoctechERP.API.Tests", "SoctechERP.API.Tests\SoctechERP.API.Tests.csproj", "{EAD37656-1279-42C4-88EB-2017B6AB383A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,18 @@ Global
 		{52B4CD4C-C4D9-449E-ACBB-B48ED6C52D1B}.Release|x64.Build.0 = Release|Any CPU
 		{52B4CD4C-C4D9-449E-ACBB-B48ED6C52D1B}.Release|x86.ActiveCfg = Release|Any CPU
 		{52B4CD4C-C4D9-449E-ACBB-B48ED6C52D1B}.Release|x86.Build.0 = Release|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Debug|x64.Build.0 = Debug|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Debug|x86.Build.0 = Debug|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Release|x64.ActiveCfg = Release|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Release|x64.Build.0 = Release|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Release|x86.ActiveCfg = Release|Any CPU
+		{EAD37656-1279-42C4-88EB-2017B6AB383A}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
