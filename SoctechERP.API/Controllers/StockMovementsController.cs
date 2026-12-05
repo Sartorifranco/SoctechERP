@@ -108,19 +108,27 @@ namespace SoctechERP.API.Controllers
 
         private async Task AddStockAsync(Guid productId, Guid warehouseId, decimal qty)
         {
-            var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
-            if (stock == null) {
-                stock = new ProductStock { ProductId = productId, WarehouseId = warehouseId, Quantity = 0 };
-                _context.ProductStocks.Add(stock);
+            var updated = await _context.ProductStocks
+                .Where(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId)
+                .ExecuteUpdateAsync(s => s.SetProperty(ps => ps.Quantity, ps => ps.Quantity + qty));
+            if (updated == 0) {
+                // Una alta concurrente de la misma fila choca con el índice único y aborta la transacción.
+                _context.ProductStocks.Add(new ProductStock { ProductId = productId, WarehouseId = warehouseId, Quantity = qty });
             }
-            stock.Quantity += qty;
         }
 
         private async Task RemoveStockAsync(Guid productId, Guid warehouseId, decimal qty)
         {
-            var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
-            if (stock == null || stock.Quantity < qty) throw new Exception($"Stock insuficiente. Disponible: {stock?.Quantity ?? 0}");
-            stock.Quantity -= qty;
+            var updated = await _context.ProductStocks
+                .Where(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId && ps.Quantity >= qty)
+                .ExecuteUpdateAsync(s => s.SetProperty(ps => ps.Quantity, ps => ps.Quantity - qty));
+            if (updated == 0) {
+                var available = await _context.ProductStocks
+                    .Where(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId)
+                    .Select(ps => (decimal?)ps.Quantity)
+                    .FirstOrDefaultAsync();
+                throw new Exception($"Stock insuficiente. Disponible: {available ?? 0}");
+            }
         }
     }
 }
