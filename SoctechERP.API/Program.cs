@@ -64,6 +64,8 @@ builder.Services.AddScoped<AiInvoiceScanner>();
 builder.Services.AddScoped<LogisticsService>();
 builder.Services.AddScoped<PurchaseValidationService>();
 builder.Services.AddScoped<ProjectsService>();
+builder.Services.AddSingleton<LoginAttemptLimiter>();
+builder.Services.AddSingleton<UserPasswordService>();
 
 var app = builder.Build();
 
@@ -80,6 +82,17 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         Console.WriteLine("--> Error migrando la DB: " + ex.Message);
+    }
+
+    try
+    {
+        var context = services.GetRequiredService<AppDbContext>();
+        var upgraded = await services.GetRequiredService<UserPasswordService>().HashPlaintextPasswordsAsync(context);
+        if (upgraded > 0) Console.WriteLine($"--> Contraseñas protegidas con hash: {upgraded}.");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("--> Error protegiendo contraseñas: " + ex.Message);
     }
 }
 
