@@ -76,6 +76,10 @@ using (var scope = app.Services.CreateScope())
         var context = services.GetRequiredService<AppDbContext>();
         context.Database.Migrate();
         Console.WriteLine("--> Base de datos migrada exitosamente.");
+
+        var rehashed = UserPasswords.HashLegacyPlaintextPasswords(context);
+        if (rehashed > 0)
+            Console.WriteLine($"--> Contraseñas en texto plano convertidas a hash: {rehashed}");
     }
     catch (Exception ex)
     {

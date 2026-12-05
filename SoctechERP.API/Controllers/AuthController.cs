@@ -1,11 +1,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -29,10 +31,17 @@ namespace SoctechERP.API.Controllers
             // 1. Buscar usuario
             var user = await _context.Users.FirstOrDefaultAsync(u => u.Username == request.Username);
             
-            // 2. Validar
-            if (user == null || user.Password != request.Password)
+            // 2. Validar contra el hash almacenado
+            var verification = UserPasswords.Verify(user, request.Password);
+            if (user == null || verification == PasswordVerificationResult.Failed)
             {
                 return Unauthorized("Usuario o contraseña incorrectos.");
+            }
+
+            if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                user.Password = UserPasswords.Hash(user, request.Password);
+                await _context.SaveChangesAsync();
             }
 
             // --- 3. LOGICA ENTERPRISE: OBTENER PERMISOS ---
@@ -85,14 +94,20 @@ namespace SoctechERP.API.Controllers
 
         // --- REGISTRO BÁSICO ---
         [HttpPost("register")]
-        public async Task<IActionResult> Register(User user)
+        public async Task<IActionResult> Register(RegisterDto request)
         {
-            if (await _context.Users.AnyAsync(u => u.Username == user.Username))
+            if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password))
+                return BadRequest("Usuario y contraseña son obligatorios.");
+
+            if (await _context.Users.AnyAsync(u => u.Username == request.Username))
                 return BadRequest("El usuario ya existe.");
+
+            var user = new User { Username = request.Username, Role = request.Role };
+            user.Password = UserPasswords.Hash(user, request.Password);
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
-            return Ok(user);
+            return Ok(new { user.Username, user.Role });
         }
         
         // --- UTILIDADES PARA EL FRONTEND ---
