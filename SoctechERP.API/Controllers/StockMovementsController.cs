@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
@@ -25,6 +26,7 @@ namespace SoctechERP.API.Controllers
         public string Reference { get; set; } = string.Empty;
     }
 
+    [Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class StockMovementsController : ControllerBase
@@ -52,6 +54,12 @@ namespace SoctechERP.API.Controllers
             else
             {
                 return BadRequest($"Tipo de movimiento '{dto.MovementType}' no reconocido.");
+            }
+
+            // El sentido del movimiento lo define el tipo; una cantidad negativa invertiría la operación.
+            if (dto.Quantity <= 0)
+            {
+                return BadRequest("La cantidad debe ser mayor a cero.");
             }
 
             var movement = new StockMovement

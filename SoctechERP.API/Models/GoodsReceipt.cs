@@ -45,6 +45,8 @@ namespace SoctechERP.API.Models
         public string? Comments { get; set; }
 
         // --- 5. Estado ---
+        // Token de concurrencia: impide que dos confirmaciones simultáneas impacten el stock dos veces.
+        [ConcurrencyCheck]
         public ReceiptStatus Status { get; set; } = ReceiptStatus.Draft;
 
         // --- 6. Detalle ---
