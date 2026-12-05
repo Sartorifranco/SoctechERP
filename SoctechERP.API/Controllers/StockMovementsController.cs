@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -37,7 +38,7 @@ namespace SoctechERP.API.Controllers
         }
 
         [HttpPost]
-        public async Task<ActionResult<StockMovement>> PostStockMovement(StockMovementDto dto)
+        public async Task<IActionResult> PostStockMovement(StockMovementDto dto)
         {
             // 1. Parsing robusto del Enum (Admite "Purchase", "Consumption", etc.)
             StockMovementType movementType;
@@ -106,21 +107,14 @@ namespace SoctechERP.API.Controllers
             }
         }
 
-        private async Task AddStockAsync(Guid productId, Guid warehouseId, decimal qty)
+        private Task AddStockAsync(Guid productId, Guid warehouseId, decimal qty)
         {
-            var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
-            if (stock == null) {
-                stock = new ProductStock { ProductId = productId, WarehouseId = warehouseId, Quantity = 0 };
-                _context.ProductStocks.Add(stock);
-            }
-            stock.Quantity += qty;
+            return _context.ReceiveWarehouseStockAsync(productId, warehouseId, qty);
         }
 
-        private async Task RemoveStockAsync(Guid productId, Guid warehouseId, decimal qty)
+        private Task RemoveStockAsync(Guid productId, Guid warehouseId, decimal qty)
         {
-            var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
-            if (stock == null || stock.Quantity < qty) throw new Exception($"Stock insuficiente. Disponible: {stock?.Quantity ?? 0}");
-            stock.Quantity -= qty;
+            return _context.IssueWarehouseStockAsync(productId, warehouseId, qty);
         }
     }
 }
