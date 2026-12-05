@@ -51,12 +51,12 @@ namespace SoctechERP.API.Controllers
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
 
+            // Auditoría: quien recibe la carga es siempre el usuario del token
+            if (!User.TryGetAccountId(out Guid actorId)) return Unauthorized();
+
             try
             {
-                // Auditoría: Identificamos quién recibe la carga
-                var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-                if (Guid.TryParse(userIdStr, out Guid userId)) receipt.ReceivedByUserId = userId;
-
+                receipt.ReceivedByUserId = actorId;
                 receipt.Status = ReceiptStatus.Draft; // Siempre nace como borrador
                 receipt.ReceptionDate = DateTime.UtcNow;
 

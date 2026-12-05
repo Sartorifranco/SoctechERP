@@ -29,13 +29,12 @@ namespace SoctechERP.API.Controllers
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
 
+            // Auditoría: quien pide el vale es siempre el usuario del token
+            if (!User.TryGetAccountId(out Guid actorId)) return Unauthorized();
+
             try
             {
-                // Auditoría: Forzamos el usuario del Token si no viene
-                // var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-                // if (Guid.TryParse(userId, out Guid uid)) withdrawal.RequestedByUserId = uid;
-
-                var result = await _logisticsService.ProcessWithdrawalAsync(withdrawal);
+                var result = await _logisticsService.ProcessWithdrawalAsync(withdrawal, actorId);
                 return Ok(new { Message = "Vale procesado exitosamente.", ValeNumber = result.WithdrawalNumber });
             }
             catch (Exception ex)

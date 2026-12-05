@@ -82,19 +82,22 @@ namespace SoctechERP.API.Services
             return invoice.Status;
         }
 
-        public async Task ApproveExceptionAsync(Guid exceptionId, string userId, string comments)
+        public async Task ApproveExceptionAsync(Guid exceptionId, Guid resolverUserId, string comments)
         {
+            if (resolverUserId == Guid.Empty) throw new ArgumentException("Se requiere el usuario que autoriza.", nameof(resolverUserId));
+
             var exception = await _context.InvoiceExceptions.FindAsync(exceptionId);
             if (exception == null) return;
+            if (exception.IsResolved) throw new InvalidOperationException("El desvío ya fue autorizado.");
 
             exception.IsResolved = true;
-            if (Guid.TryParse(userId, out Guid uid)) exception.ResolvedByUserId = uid;
+            exception.ResolvedByUserId = resolverUserId;
             exception.ResolvedAt = DateTime.UtcNow;
             exception.ManagerComment = comments;
 
             // Verificamos si quedan más problemas pendientes
             bool pendingIssues = await _context.InvoiceExceptions
-                .AnyAsync(e => e.SupplierInvoiceId == exception.SupplierInvoiceId && !e.IsResolved);
+                .AnyAsync(e => e.SupplierInvoiceId == exception.SupplierInvoiceId && e.Id != exception.Id && !e.IsResolved);
 
             if (!pendingIssues)
             {
