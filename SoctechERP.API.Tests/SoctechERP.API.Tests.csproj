@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- ReferencePathWithRefAssemblies is snapshotted in FindReferenceAssembliesForReferences. -->
+    <PublicizeBeforeTargets>FindReferenceAssembliesForReferences</PublicizeBeforeTargets>
+    <PublicizeAssembliesDependsOn>ResolveProjectReferences;ResolveAssemblyReferences</PublicizeAssembliesDependsOn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.34" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="8.0.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SoctechERP.API\SoctechERP.API.csproj" AdditionalProperties="ProduceReferenceAssembly=false" />
+    <!-- The API entry point is internal. Publicize it for WebApplicationFactory without changing product code. -->
+    <Publicize Include="SoctechERP.API" IncludeCompilerGeneratedMembers="true" />
+  </ItemGroup>
+
+</Project>
