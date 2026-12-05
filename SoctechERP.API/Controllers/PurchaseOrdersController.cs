@@ -64,6 +64,13 @@ namespace SoctechERP.API.Controllers
 
             if (order.Items == null || !order.Items.Any()) return BadRequest("La orden no tiene ítems.");
 
+            using var transaction = await _context.Database.BeginTransactionAsync();
+
+            var claimed = await _context.PurchaseOrders
+                .Where(o => o.Id == id && o.Status != "Received" && o.Status != "Finished")
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, "Received"));
+            if (claimed != 1) return BadRequest("Esta orden ya fue procesada.");
+
             order.Status = "Received";
 
             foreach (var item in order.Items)
@@ -85,15 +92,17 @@ namespace SoctechERP.API.Controllers
                 _context.StockMovements.Add(movement);
 
                 // 2. Actualizar Stock Físico (Legacy)
-                var product = await _context.Products.FindAsync(item.ProductId);
-                if (product != null)
-                {
-                    product.Stock += (decimal)item.Quantity;
-                    if (item.UnitPrice > 0) product.CostPrice = item.UnitPrice; 
-                }
+                var received = (decimal)item.Quantity;
+                var unitPrice = item.UnitPrice;
+                await _context.Products
+                    .Where(p => p.Id == item.ProductId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.Stock, p => p.Stock + received)
+                        .SetProperty(p => p.CostPrice, p => unitPrice > 0 ? unitPrice : p.CostPrice));
             }
 
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
             return Ok(new { message = "Orden recibida y Stock actualizado correctamente", orderId = order.Id });
         }
     }

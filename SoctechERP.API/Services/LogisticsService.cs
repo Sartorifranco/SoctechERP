@@ -28,6 +28,11 @@ namespace SoctechERP.API.Services
                 if (receipt == null) throw new Exception("Remito no encontrado");
                 if (receipt.Status == ReceiptStatus.Confirmed) throw new Exception("Remito ya procesado");
 
+                var claimed = await _context.GoodsReceipts
+                    .Where(r => r.Id == receiptId && r.Status != ReceiptStatus.Confirmed)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReceiptStatus.Confirmed));
+                if (claimed != 1) throw new Exception("Remito ya procesado");
+
                 var po = await _context.PurchaseOrders
                                 .Include(p => p.Items)
                                 .FirstOrDefaultAsync(p => p.Id == receipt.PurchaseOrderId);
@@ -60,23 +65,16 @@ namespace SoctechERP.API.Services
                         _context.StockMovements.Add(movement);
 
                         // B. ACTUALIZACIÓN FINANCIERA (PPP)
-                        // Recalculamos el Precio Promedio Ponderado del producto
-                        var product = await _context.Products.FindAsync(item.ProductId);
-                        if (product != null)
-                        {
-                            // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
-                            decimal currentTotalVal = product.Stock * product.CostPrice;
-                            decimal incomingTotalVal = item.QuantityReceived * incomingCost;
-                            decimal newQuantity = product.Stock + item.QuantityReceived;
-
-                            if (newQuantity > 0)
-                            {
-                                product.CostPrice = (currentTotalVal + incomingTotalVal) / newQuantity;
-                            }
-
-                            product.Stock = newQuantity; // Actualizamos caché
-                            _context.Products.Update(product);
-                        }
+                        // Recalculamos el Precio Promedio Ponderado del producto en un único UPDATE
+                        // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
+                        decimal incoming = item.QuantityReceived;
+                        await _context.Products
+                            .Where(p => p.Id == item.ProductId)
+                            .ExecuteUpdateAsync(s => s
+                                .SetProperty(p => p.CostPrice, p => p.Stock + incoming > 0
+                                    ? (p.Stock * p.CostPrice + incoming * incomingCost) / (p.Stock + incoming)
+                                    : p.CostPrice)
+                                .SetProperty(p => p.Stock, p => p.Stock + incoming));
                     }
                 }
 
@@ -111,12 +109,8 @@ namespace SoctechERP.API.Services
 
                 foreach (var item in withdrawal.Items)
                 {
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
-
-                    // 1. Validar Stock
-                    if (product.Stock < item.Quantity)
-                        throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
+                    // 1. Bloquear producto, validar y restar stock (se revierte si algo falla)
+                    var product = await _context.IssueProductStockAsync(item.ProductId, item.Quantity);
 
                     // 2. Validar Seguridad ABC (Híbrido)
                     if (product.RequiresConsumptionControl && withdrawal.ApprovedByUserId == null)
@@ -153,17 +147,11 @@ namespace SoctechERP.API.Services
                     item.TotalCost = costAtExit * item.Quantity;
                     item.ProductName = product.Name; 
 
-                    // 5. Actualizar Stock Caché
-                    product.Stock -= item.Quantity;
-                    _context.Products.Update(product);
-
-                    // 6. Actualizar Costo Real de la Fase (Dashboard)
-                    var phase = await _context.ProjectPhases.FindAsync(withdrawal.ProjectPhaseId);
-                    if (phase != null)
-                    {
-                        phase.ActualMaterialCost += item.TotalCost;
-                        _context.ProjectPhases.Update(phase);
-                    }
+                    // 5. Actualizar Costo Real de la Fase (Dashboard)
+                    var itemCost = item.TotalCost;
+                    await _context.ProjectPhases
+                        .Where(p => p.Id == withdrawal.ProjectPhaseId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.ActualMaterialCost, p => p.ActualMaterialCost + itemCost));
                 }
 
                 _context.StockWithdrawals.Add(withdrawal);
