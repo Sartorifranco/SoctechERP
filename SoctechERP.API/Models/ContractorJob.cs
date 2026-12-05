@@ -17,7 +17,12 @@ namespace SoctechERP.API.Models
         public DateTime StartDate { get; set; } = DateTime.UtcNow;
         public DateTime? EndDate { get; set; }
 
+        // The column keeps two decimals, so anything below 0.01 would be stored as zero or less.
         [Column(TypeName = "decimal(18,2)")]
+        [Range(typeof(decimal), "0.01", "9999999999999999.99",
+            ParseLimitsInInvariantCulture = true,
+            ConvertValueInInvariantCulture = true,
+            ErrorMessage = "El monto acordado debe ser mayor a cero.")]
         public decimal AgreedAmount { get; set; } // ¿Cuánto le vamos a pagar?
 
         public bool IsPaid { get; set; } = false; // ¿Ya se pagó?
