@@ -21,12 +21,18 @@ namespace SoctechERP.API.Services
 
             try
             {
-                var receipt = await _context.GoodsReceipts
-                                    .Include(r => r.Items)
-                                    .FirstOrDefaultAsync(r => r.Id == receiptId);
+                // La transición de estado es la única puerta: si otra solicitud ya confirmó
+                // (o está confirmando) este remito, la fila no cambia y no se toca el stock.
+                var claimed = await _context.GoodsReceipts
+                                    .Where(r => r.Id == receiptId && r.Status != ReceiptStatus.Confirmed)
+                                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReceiptStatus.Confirmed));
 
-                if (receipt == null) throw new Exception("Remito no encontrado");
-                if (receipt.Status == ReceiptStatus.Confirmed) throw new Exception("Remito ya procesado");
+                if (claimed == 0) throw new Exception("Remito no encontrado o ya procesado");
+
+                var receipt = await _context.GoodsReceipts
+                                    .AsNoTracking()
+                                    .Include(r => r.Items)
+                                    .FirstAsync(r => r.Id == receiptId);
 
                 var po = await _context.PurchaseOrders
                                 .Include(p => p.Items)
@@ -60,27 +66,20 @@ namespace SoctechERP.API.Services
                         _context.StockMovements.Add(movement);
 
                         // B. ACTUALIZACIÓN FINANCIERA (PPP)
-                        // Recalculamos el Precio Promedio Ponderado del producto
-                        var product = await _context.Products.FindAsync(item.ProductId);
-                        if (product != null)
-                        {
-                            // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
-                            decimal currentTotalVal = product.Stock * product.CostPrice;
-                            decimal incomingTotalVal = item.QuantityReceived * incomingCost;
-                            decimal newQuantity = product.Stock + item.QuantityReceived;
-
-                            if (newQuantity > 0)
-                            {
-                                product.CostPrice = (currentTotalVal + incomingTotalVal) / newQuantity;
-                            }
-
-                            product.Stock = newQuantity; // Actualizamos caché
-                            _context.Products.Update(product);
-                        }
+                        // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
+                        // Se calcula en un único UPDATE sobre la fila bloqueada, con el stock vigente
+                        // en la base y no con una lectura previa que otra recepción pudo dejar vieja.
+                        decimal qty = item.QuantityReceived;
+                        await _context.Products
+                            .Where(p => p.Id == item.ProductId)
+                            .ExecuteUpdateAsync(s => s
+                                .SetProperty(p => p.CostPrice, p => p.Stock + qty > 0
+                                    ? (p.Stock * p.CostPrice + qty * incomingCost) / (p.Stock + qty)
+                                    : p.CostPrice)
+                                .SetProperty(p => p.Stock, p => p.Stock + qty));
                     }
                 }
 
-                receipt.Status = ReceiptStatus.Confirmed;
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
             }
@@ -111,11 +110,15 @@ namespace SoctechERP.API.Services
 
                 foreach (var item in withdrawal.Items)
                 {
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
+                    // 1. Validar y descontar Stock en un único UPDATE condicional (bloquea la fila)
+                    var qty = item.Quantity;
+                    var decremented = await _context.Products
+                        .Where(p => p.Id == item.ProductId && p.Stock >= qty)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Stock, p => p.Stock - qty));
 
-                    // 1. Validar Stock
-                    if (product.Stock < item.Quantity)
+                    var product = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == item.ProductId);
+                    if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
+                    if (decremented == 0)
                         throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
 
                     // 2. Validar Seguridad ABC (Híbrido)
@@ -153,17 +156,11 @@ namespace SoctechERP.API.Services
                     item.TotalCost = costAtExit * item.Quantity;
                     item.ProductName = product.Name; 
 
-                    // 5. Actualizar Stock Caché
-                    product.Stock -= item.Quantity;
-                    _context.Products.Update(product);
-
-                    // 6. Actualizar Costo Real de la Fase (Dashboard)
-                    var phase = await _context.ProjectPhases.FindAsync(withdrawal.ProjectPhaseId);
-                    if (phase != null)
-                    {
-                        phase.ActualMaterialCost += item.TotalCost;
-                        _context.ProjectPhases.Update(phase);
-                    }
+                    // 5. Actualizar Costo Real de la Fase (Dashboard)
+                    var itemCost = item.TotalCost;
+                    await _context.ProjectPhases
+                        .Where(ph => ph.Id == withdrawal.ProjectPhaseId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(ph => ph.ActualMaterialCost, ph => ph.ActualMaterialCost + itemCost));
                 }
 
                 _context.StockWithdrawals.Add(withdrawal);

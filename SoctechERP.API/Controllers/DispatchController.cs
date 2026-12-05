@@ -51,16 +51,16 @@ namespace SoctechERP.API.Controllers
 
                 foreach (var item in dispatch.Items)
                 {
-                    // 3. Buscar Producto
-                    var product = await _context.Products.FindAsync(item.ProductId);
+                    // 3-5. Validar y restar Stock en un único UPDATE condicional (bloquea la fila)
+                    var qty = (decimal)item.Quantity;
+                    var decremented = await _context.Products
+                        .Where(p => p.Id == item.ProductId && p.Stock >= qty)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Stock, p => p.Stock - qty));
+
+                    var product = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == item.ProductId);
                     if (product == null) throw new Exception($"Producto no encontrado ID: {item.ProductId}");
-
-                    // 4. Validar Stock
-                    if (product.Stock < (decimal)item.Quantity)
+                    if (decremented == 0)
                         throw new Exception($"Stock insuficiente para '{product.Name}'. Disponible: {product.Stock}");
-
-                    // 5. Restar Stock
-                    product.Stock -= (decimal)item.Quantity;
 
                     // 6. Validar nombre de la Fase
                     string phaseName = !string.IsNullOrEmpty(item.ProjectPhaseName) 
