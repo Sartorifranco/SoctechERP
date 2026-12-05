@@ -17,44 +17,89 @@ namespace SoctechERP.API.Controllers
             _context = context;
         }
 
+        private const string Income = "INCOME";
+        private const string Expense = "EXPENSE";
+        // Límite de la columna decimal(18,2)
+        private const decimal MaxAmount = 9999999999999999.99m;
+
         // 1. Ver Billeteras y Saldos
         [HttpGet("wallets")]
-        public async Task<ActionResult<IEnumerable<Wallet>>> GetWallets()
+        public async Task<ActionResult<IEnumerable<WalletDto>>> GetWallets()
         {
-            return await _context.Wallets.Where(w => w.IsActive).ToListAsync();
+            var wallets = await _context.Wallets.Where(w => w.IsActive).ToListAsync();
+            return wallets.Select(WalletDto.From).ToList();
         }
 
         // 2. Crear Nueva Billetera
         [HttpPost("wallets")]
-        public async Task<ActionResult<Wallet>> PostWallet(Wallet wallet)
+        public async Task<ActionResult<WalletDto>> PostWallet(CreateWalletRequest request)
         {
-            wallet.Id = Guid.NewGuid();
+            var wallet = new Wallet
+            {
+                Id = Guid.NewGuid(),
+                Name = request.Name.Trim(),
+                Type = string.IsNullOrWhiteSpace(request.Type) ? "CASH" : request.Type.Trim(),
+                Currency = string.IsNullOrWhiteSpace(request.Currency) ? "ARS" : request.Currency.Trim(),
+                Balance = 0,
+                IsActive = true
+            };
+
             _context.Wallets.Add(wallet);
             await _context.SaveChangesAsync();
-            return CreatedAtAction("GetWallets", new { id = wallet.Id }, wallet);
+            return CreatedAtAction("GetWallets", new { id = wallet.Id }, WalletDto.From(wallet));
         }
 
         // 3. REGISTRAR MOVIMIENTO
         [HttpPost("transactions")]
-        public async Task<ActionResult<FinancialTransaction>> PostTransaction(FinancialTransaction trx)
+        public async Task<ActionResult<FinancialTransaction>> PostTransaction(CreateTransactionRequest request)
         {
-            var wallet = await _context.Wallets.FindAsync(trx.WalletId);
-            if (wallet == null) return BadRequest("Billetera no encontrada");
-
-            // Validar Saldo si es salida
-            if (trx.Type == "EXPENSE" && wallet.Balance < trx.Amount)
+            var type = request.Type?.Trim().ToUpperInvariant();
+            if (type != Income && type != Expense)
             {
-                return BadRequest($"Fondos insuficientes en {wallet.Name}. Saldo: {wallet.Balance}");
+                return BadRequest("Tipo de movimiento inválido. Use INCOME o EXPENSE.");
             }
 
-            // 1. Impactar Saldo
-            if (trx.Type == "INCOME") wallet.Balance += trx.Amount;
-            else wallet.Balance -= trx.Amount;
+            var amount = request.Amount;
+            if (amount <= 0 || amount > MaxAmount || decimal.Round(amount, 2) != amount)
+            {
+                return BadRequest("El monto debe ser mayor a cero y tener como máximo 2 decimales.");
+            }
 
-            // 2. Guardar Transacción
-            trx.Id = Guid.NewGuid();
-            trx.WalletName = wallet.Name;
-            trx.Date = DateTime.UtcNow;
+            await using var dbTransaction = await _context.Database.BeginTransactionAsync();
+
+            var wallet = await _context.Wallets
+                .Where(w => w.Id == request.WalletId)
+                .Select(w => new { w.Name })
+                .FirstOrDefaultAsync();
+            if (wallet == null) return BadRequest("Billetera no encontrada");
+
+            // Control de fondos y actualización en una sola sentencia, para que dos salidas
+            // concurrentes no puedan gastar el mismo saldo.
+            var updated = type == Income
+                ? await _context.Wallets
+                    .Where(w => w.Id == request.WalletId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(w => w.Balance, w => w.Balance + amount))
+                : await _context.Wallets
+                    .Where(w => w.Id == request.WalletId && w.Balance >= amount)
+                    .ExecuteUpdateAsync(s => s.SetProperty(w => w.Balance, w => w.Balance - amount));
+
+            if (updated == 0)
+            {
+                return BadRequest($"Fondos insuficientes en {wallet.Name}.");
+            }
+
+            var trx = new FinancialTransaction
+            {
+                Id = Guid.NewGuid(),
+                Date = DateTime.UtcNow,
+                WalletId = request.WalletId,
+                WalletName = wallet.Name,
+                Type = type,
+                Amount = amount,
+                Description = request.Description ?? string.Empty,
+                RelatedSupplierInvoiceId = request.RelatedSupplierInvoiceId,
+                RelatedSalesInvoiceId = request.RelatedSalesInvoiceId
+            };
 
             _context.FinancialTransactions.Add(trx);
 
@@ -74,6 +119,7 @@ namespace SoctechERP.API.Controllers
             }
 
             await _context.SaveChangesAsync();
+            await dbTransaction.CommitAsync();
 
             return Ok(trx);
         }
