@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import '../utils/auth_headers.dart';
 
 class TransferStockScreen extends StatefulWidget {
   const TransferStockScreen({super.key});
@@ -122,7 +123,7 @@ class _TransferStockScreenState extends State<TransferStockScreen> {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/StockMovements'),
-        headers: {"Content-Type": "application/json"},
+        headers: await authHeaders(json: true),
         body: json.encode(movement),
       );
 

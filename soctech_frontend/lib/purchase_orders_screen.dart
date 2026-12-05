@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
+import 'utils/auth_headers.dart';
 
 class PurchaseOrdersScreen extends StatefulWidget {
   const PurchaseOrdersScreen({super.key});
@@ -31,7 +32,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
   Future<void> fetchData() async {
     setState(() => isLoading = true);
     try {
-      final resOrd = await http.get(Uri.parse('$baseUrl/PurchaseOrders'));
+      final resOrd = await http.get(Uri.parse('$baseUrl/PurchaseOrders'), headers: await authHeaders());
       final resProv = await http.get(Uri.parse('$baseUrl/Providers'));
       final resProd = await http.get(Uri.parse('$baseUrl/Products'));
 
@@ -70,7 +71,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
 
     if (confirm == true) {
       try {
-        final response = await http.put(Uri.parse('$baseUrl/PurchaseOrders/$id/receive'));
+        final response = await http.put(Uri.parse('$baseUrl/PurchaseOrders/$id/receive'), headers: await authHeaders());
         
         if (response.statusCode == 200) {
           await fetchData(); // Recargar lista
@@ -217,7 +218,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
                     try {
                       await http.post(
                         Uri.parse('$baseUrl/PurchaseOrders'),
-                        headers: {"Content-Type": "application/json"}, 
+                        headers: await authHeaders(json: true), 
                         body: json.encode(newOrder)
                       );
                       
