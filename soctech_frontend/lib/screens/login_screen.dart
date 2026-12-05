@@ -61,6 +61,10 @@ class _LoginScreenState extends State<LoginScreen> {
             (route) => false,
           );
         }
+      } else if (response.statusCode == 429) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Demasiados intentos fallidos. Intente nuevamente más tarde."), backgroundColor: Colors.red));
+        }
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Credenciales inválidas"), backgroundColor: Colors.red));

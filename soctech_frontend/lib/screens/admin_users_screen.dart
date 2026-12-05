@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AdminUsersScreen extends StatefulWidget {
   const AdminUsersScreen({super.key});
@@ -30,8 +31,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   Future<void> _loadInitialData() async {
     setState(() => isLoading = true);
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('jwt_token') ?? '';
       final responses = await Future.wait([
-        http.get(Uri.parse('$baseUrl/users')),
+        http.get(Uri.parse('$baseUrl/users'), headers: {"Authorization": "Bearer $token"}),
         http.get(Uri.parse('$baseUrl/modules')),
       ]);
 
