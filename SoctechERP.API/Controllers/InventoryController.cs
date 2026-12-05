@@ -35,6 +35,8 @@ namespace SoctechERP.API.Controllers
             try
             {
                 withdrawal.RequestedByUserId = userId;
+                // Una autorización sólo puede quedar a nombre de quien la firma
+                if (withdrawal.ApprovedByUserId.HasValue) withdrawal.ApprovedByUserId = userId;
 
                 var result = await _logisticsService.ProcessWithdrawalAsync(withdrawal);
                 return Ok(new { Message = "Vale procesado exitosamente.", ValeNumber = result.WithdrawalNumber });

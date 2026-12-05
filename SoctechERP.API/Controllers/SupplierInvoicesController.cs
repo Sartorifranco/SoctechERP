@@ -39,6 +39,10 @@ namespace SoctechERP.API.Controllers
                 invoice.CreatedAt = DateTime.UtcNow;
                 invoice.CreatedByUserId = userId;
 
+                // Los desvíos y su aprobación los genera el sistema, nunca el body
+                invoice.Status = InvoiceStatus.Draft;
+                invoice.Exceptions.Clear();
+
                 // Asignamos IDs a los items
                 foreach(var item in invoice.Items)
                 {
