@@ -26,7 +26,7 @@ namespace SoctechERP.API.Services
                                     .FirstOrDefaultAsync(r => r.Id == receiptId);
 
                 if (receipt == null) throw new Exception("Remito no encontrado");
-                if (receipt.Status == ReceiptStatus.Confirmed) throw new Exception("Remito ya procesado");
+                if (receipt.Status != ReceiptStatus.Draft) throw new Exception("Remito ya procesado");
 
                 var po = await _context.PurchaseOrders
                                 .Include(p => p.Items)
@@ -65,13 +65,14 @@ namespace SoctechERP.API.Services
                         if (product != null)
                         {
                             // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
-                            decimal currentTotalVal = product.Stock * product.CostPrice;
-                            decimal incomingTotalVal = item.QuantityReceived * incomingCost;
                             decimal newQuantity = product.Stock + item.QuantityReceived;
 
-                            if (newQuantity > 0)
+                            // Un precio no positivo no es un costo válido: no se usa para valorizar.
+                            if (incomingCost > 0)
                             {
-                                product.CostPrice = (currentTotalVal + incomingTotalVal) / newQuantity;
+                                product.CostPrice = product.Stock > 0
+                                    ? ((product.Stock * product.CostPrice) + (item.QuantityReceived * incomingCost)) / newQuantity
+                                    : incomingCost;
                             }
 
                             product.Stock = newQuantity; // Actualizamos caché
@@ -113,6 +114,7 @@ namespace SoctechERP.API.Services
                 {
                     var product = await _context.Products.FindAsync(item.ProductId);
                     if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
+                    if (item.Quantity <= 0) throw new Exception($"Cantidad inválida para {product.Name}: debe ser mayor a cero.");
 
                     // 1. Validar Stock
                     if (product.Stock < item.Quantity)

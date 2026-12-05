@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart'; 
+import 'utils/auth_headers.dart';
 
 class InvoiceEntryScreen extends StatefulWidget {
   const InvoiceEntryScreen({super.key});
@@ -51,9 +52,10 @@ class _InvoiceEntryScreenState extends State<InvoiceEntryScreen> {
 
   Future<void> loadMasterData() async {
     try {
+      final headers = await authHeaders();
       final responses = await Future.wait([
         http.get(Uri.parse('http://localhost:5064/api/Providers')),       // [0]
-        http.get(Uri.parse('http://localhost:5064/api/PurchaseOrders')),  // [1]
+        http.get(Uri.parse('http://localhost:5064/api/PurchaseOrders'), headers: headers),  // [1]
         http.get(Uri.parse('http://localhost:5064/api/Projects')),        // [2]
       ]);
 

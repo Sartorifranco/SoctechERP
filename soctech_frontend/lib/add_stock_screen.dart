@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'utils/auth_headers.dart';
 
 class AddStockScreen extends StatefulWidget {
   const AddStockScreen({super.key});
@@ -126,7 +127,7 @@ class _AddStockScreenState extends State<AddStockScreen> {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/StockMovements'),
-        headers: {"Content-Type": "application/json"},
+        headers: await authHeaders(json: true),
         body: json.encode(movement),
       );
 

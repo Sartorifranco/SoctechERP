@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
@@ -6,6 +7,7 @@ using SoctechERP.API.Models.Enums; // <--- NECESARIO
 
 namespace SoctechERP.API.Controllers
 {
+    [Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class DispatchController : ControllerBase
@@ -34,6 +36,9 @@ namespace SoctechERP.API.Controllers
             // 1. Validar que vengan ítems
             if (dispatch.Items == null || !dispatch.Items.Any())
                 return BadRequest("Debes seleccionar al menos un producto.");
+
+            if (dispatch.Items.Any(i => !double.IsFinite(i.Quantity) || i.Quantity <= 0))
+                return BadRequest("Todas las cantidades deben ser mayores a cero.");
 
             // 2. Validar Obra
             var project = await _context.Projects.FindAsync(dispatch.ProjectId);
