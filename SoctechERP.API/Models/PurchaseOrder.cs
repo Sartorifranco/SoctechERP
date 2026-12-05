@@ -19,6 +19,8 @@ namespace SoctechERP.API.Models
         
         public DateTime Date { get; set; } = DateTime.UtcNow;
         
+        // Token de concurrencia: impide que dos recepciones simultáneas apliquen la misma orden dos veces.
+        [ConcurrencyCheck]
         public string Status { get; set; } = "Pending"; 
 
         [Column(TypeName = "decimal(18,2)")]
