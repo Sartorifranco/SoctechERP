@@ -92,7 +92,7 @@ namespace SoctechERP.API.Controllers
                 ? await _context.Database.BeginTransactionAsync()
                 : null;
 
-            // 1. Reclamar la orden: Status es token de concurrencia, así que este guardado solo
+            // Reclamar la orden: Status es token de concurrencia, así que este guardado solo
             // prospera si la orden sigue "Pending". Se guarda sola, antes de tocar stock o costos.
             order.Status = ReceivedStatus;
             try
