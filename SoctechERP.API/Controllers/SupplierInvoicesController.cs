@@ -30,14 +30,18 @@ namespace SoctechERP.API.Controllers
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
 
+            if (!User.TryGetUserId(out Guid userId)) return Unauthorized();
+
             try
             {
                 // 1. Configuración Inicial
                 invoice.Id = Guid.NewGuid();
                 invoice.CreatedAt = DateTime.UtcNow;
-                
-                var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-                if (Guid.TryParse(userIdStr, out Guid userId)) invoice.CreatedByUserId = userId;
+                invoice.CreatedByUserId = userId;
+
+                // Los desvíos y su aprobación los genera el sistema, nunca el body
+                invoice.Status = InvoiceStatus.Draft;
+                invoice.Exceptions.Clear();
 
                 // Asignamos IDs a los items
                 foreach(var item in invoice.Items)
@@ -94,11 +98,11 @@ namespace SoctechERP.API.Controllers
         [HttpPost("approve-exception/{exceptionId}")]
         public async Task<IActionResult> ApproveVariance(Guid exceptionId, [FromBody] string managerComments)
         {
+            if (!User.TryGetUserId(out Guid userId)) return Unauthorized();
+
             try
             {
-                var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "SYSTEM";
-                
-                await _validationService.ApproveExceptionAsync(exceptionId, userIdStr, managerComments);
+                await _validationService.ApproveExceptionAsync(exceptionId, userId, managerComments);
                 
                 return Ok(new { Message = "Desvío autorizado. La factura será re-evaluada." });
             }

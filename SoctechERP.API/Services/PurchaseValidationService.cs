@@ -82,13 +82,15 @@ namespace SoctechERP.API.Services
             return invoice.Status;
         }
 
-        public async Task ApproveExceptionAsync(Guid exceptionId, string userId, string comments)
+        public async Task ApproveExceptionAsync(Guid exceptionId, Guid userId, string comments)
         {
+            if (userId == Guid.Empty) throw new ArgumentException("Se requiere el usuario que aprueba.", nameof(userId));
+
             var exception = await _context.InvoiceExceptions.FindAsync(exceptionId);
             if (exception == null) return;
 
             exception.IsResolved = true;
-            if (Guid.TryParse(userId, out Guid uid)) exception.ResolvedByUserId = uid;
+            exception.ResolvedByUserId = userId;
             exception.ResolvedAt = DateTime.UtcNow;
             exception.ManagerComment = comments;
 
