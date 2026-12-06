@@ -55,12 +55,16 @@ namespace SoctechERP.API.Controllers
                     var product = await _context.Products.FindAsync(item.ProductId);
                     if (product == null) throw new Exception($"Producto no encontrado ID: {item.ProductId}");
 
-                    // 4. Validar Stock
-                    if (product.Stock < (decimal)item.Quantity)
-                        throw new Exception($"Stock insuficiente para '{product.Name}'. Disponible: {product.Stock}");
+                    decimal qty = (decimal)item.Quantity;
+                    if (qty <= 0)
+                        throw new Exception($"La cantidad para '{product.Name}' debe ser mayor a cero.");
 
-                    // 5. Restar Stock
-                    product.Stock -= (decimal)item.Quantity;
+                    // 4-5. Validar y restar stock en una sola sentencia (evita carreras entre salidas concurrentes)
+                    var updated = await _context.Products
+                        .Where(p => p.Id == product.Id && p.Stock >= qty)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Stock, p => p.Stock - qty));
+                    if (updated != 1)
+                        throw new Exception($"Stock insuficiente para '{product.Name}'.");
 
                     // 6. Validar nombre de la Fase
                     string phaseName = !string.IsNullOrEmpty(item.ProjectPhaseName) 
@@ -75,7 +79,7 @@ namespace SoctechERP.API.Controllers
                         ProjectId = dispatch.ProjectId,
                         
                         // Cantidad negativa = Salida
-                        Quantity = -1 * (decimal)item.Quantity, 
+                        Quantity = -1 * qty, 
                         
                         // CORRECCIÓN: Usamos el Enum
                         MovementType = StockMovementType.ProjectConsumption,
