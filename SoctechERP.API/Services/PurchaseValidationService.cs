@@ -94,7 +94,7 @@ namespace SoctechERP.API.Services
 
             // Verificamos si quedan más problemas pendientes
             bool pendingIssues = await _context.InvoiceExceptions
-                .AnyAsync(e => e.SupplierInvoiceId == exception.SupplierInvoiceId && !e.IsResolved);
+                .AnyAsync(e => e.SupplierInvoiceId == exception.SupplierInvoiceId && e.Id != exception.Id && !e.IsResolved);
 
             if (!pendingIssues)
             {
