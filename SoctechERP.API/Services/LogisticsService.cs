@@ -114,6 +114,9 @@ namespace SoctechERP.API.Services
                     var product = await _context.Products.FindAsync(item.ProductId);
                     if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
 
+                    if (item.Quantity <= 0)
+                        throw new Exception($"La cantidad para {product.Name} debe ser mayor a cero.");
+
                     // 1. Validar Stock
                     if (product.Stock < item.Quantity)
                         throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
@@ -153,9 +156,13 @@ namespace SoctechERP.API.Services
                     item.TotalCost = costAtExit * item.Quantity;
                     item.ProductName = product.Name; 
 
-                    // 5. Actualizar Stock Caché
-                    product.Stock -= item.Quantity;
-                    _context.Products.Update(product);
+                    // 5. Actualizar Stock Caché (sentencia condicional única: evita carreras entre vales concurrentes)
+                    var qty = item.Quantity;
+                    var updated = await _context.Products
+                        .Where(p => p.Id == product.Id && p.Stock >= qty)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.Stock, p => p.Stock - qty));
+                    if (updated != 1)
+                        throw new Exception($"Stock insuficiente para {product.Name}.");
 
                     // 6. Actualizar Costo Real de la Fase (Dashboard)
                     var phase = await _context.ProjectPhases.FindAsync(withdrawal.ProjectPhaseId);
