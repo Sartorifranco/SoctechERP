@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json.Serialization; // <--- NECESARIO PARA TRADUCIR ENUMS
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
@@ -58,6 +60,21 @@ builder.Services.AddControllers()
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+// IA: un único pool de conexiones hacia Gemini con timeout corto, y límites de uso
+builder.Services.AddHttpClient(GeminiHttp.ClientName, client => client.Timeout = GeminiHttp.Timeout)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        ConnectTimeout = TimeSpan.FromSeconds(5),
+    })
+    .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = AiRateLimiting.Create();
+});
+
 // INYECCIÓN DE DEPENDENCIAS
 builder.Services.AddScoped<AiAssistant>();
 builder.Services.AddScoped<AiInvoiceScanner>();
@@ -91,8 +108,39 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("PermitirTodo");
+
+// Rechaza cuerpos declarados demasiado grandes antes de leerlos o de esperar en la cola del limitador
+app.Use(async (context, next) =>
+{
+    var maxBodySize = context.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
+    if (maxBodySize != null && context.Request.ContentLength > maxBodySize)
+    {
+        // Sin este límite Kestrel intenta descartar el cuerpo completo al terminar la petición
+        var bodySizeFeature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = maxBodySize;
+
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        context.Response.Headers.Connection = "close";
+        await context.Response.CompleteAsync();
+
+        // Kestrel cierra la conexión al terminar; si lo hace mientras el cliente sigue enviando, el cliente
+        // recibe un reset y puede perder el 413. Se mantiene abierta un instante, sin leer el cuerpo.
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), context.RequestAborted);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        return;
+    }
+    await next();
+});
+
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 
