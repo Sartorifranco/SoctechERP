@@ -49,13 +49,13 @@ namespace SoctechERP.API.Controllers
         [HttpGet("stock/{warehouseId}")]
         public async Task<IActionResult> GetStock(Guid warehouseId)
         {
-            var stock = await _context.Products
-                .Where(p => p.Stock > 0 && p.IsActive)
-                .Select(p => new {
-                    p.Id,
-                    p.Name,
-                    p.Sku,
-                    p.Stock,
+            var stock = await _context.ProductStocks
+                .Where(ps => ps.WarehouseId == warehouseId && ps.Quantity > 0 && ps.Product!.IsActive)
+                .Select(ps => new {
+                    Id = ps.ProductId,
+                    ps.Product!.Name,
+                    ps.Product.Sku,
+                    Stock = ps.Quantity,
                     // UnitPrice // Ojo, no mostramos CostPrice al capataz por seguridad
                 })
                 .ToListAsync();

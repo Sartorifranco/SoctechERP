@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -28,8 +29,9 @@ namespace SoctechERP.API.Controllers
         }
 
         // POST: api/Dispatch
+        // Sin warehouseId la salida se descuenta del depósito principal (IsMain).
         [HttpPost]
-        public async Task<ActionResult<Dispatch>> PostDispatch(Dispatch dispatch)
+        public async Task<ActionResult<Dispatch>> PostDispatch(Dispatch dispatch, [FromQuery] Guid? warehouseId = null)
         {
             // 1. Validar que vengan ítems
             if (dispatch.Items == null || !dispatch.Items.Any())
@@ -38,6 +40,10 @@ namespace SoctechERP.API.Controllers
             // 2. Validar Obra
             var project = await _context.Projects.FindAsync(dispatch.ProjectId);
             if (project == null) return BadRequest("La obra seleccionada no existe.");
+
+            var ledger = new StockLedger(_context);
+            var warehouse = await ledger.ResolveWarehouseAsync(warehouseId);
+            if (warehouse == null) return BadRequest("Depósito de origen no encontrado. Indique warehouseId.");
 
             using var transaction = await _context.Database.BeginTransactionAsync();
 
@@ -55,24 +61,23 @@ namespace SoctechERP.API.Controllers
                     var product = await _context.Products.FindAsync(item.ProductId);
                     if (product == null) throw new Exception($"Producto no encontrado ID: {item.ProductId}");
 
-                    // 4. Validar Stock
-                    if (product.Stock < (decimal)item.Quantity)
-                        throw new Exception($"Stock insuficiente para '{product.Name}'. Disponible: {product.Stock}");
+                    // 4. Restar Stock del depósito y del total (falla si alguno no alcanza)
+                    await ledger.RemoveAsync(item.ProductId, warehouse.Id, (decimal)item.Quantity, product.Name);
 
-                    // 5. Restar Stock
-                    product.Stock -= (decimal)item.Quantity;
-
-                    // 6. Validar nombre de la Fase
+                    // 5. Validar nombre de la Fase
                     string phaseName = !string.IsNullOrEmpty(item.ProjectPhaseName) 
                                        ? item.ProjectPhaseName 
                                        : "General";
 
-                    // 7. Generar Movimiento (StockMovement)
+                    // 6. Generar Movimiento (StockMovement)
                     var movement = new StockMovement
                     {
                         Id = Guid.NewGuid(),
+                        BranchId = warehouse.BranchId,
+                        SourceWarehouseId = warehouse.Id,
                         ProductId = item.ProductId,
                         ProjectId = dispatch.ProjectId,
+                        ProjectPhaseId = item.ProjectPhaseId,
                         
                         // Cantidad negativa = Salida
                         Quantity = -1 * (decimal)item.Quantity, 

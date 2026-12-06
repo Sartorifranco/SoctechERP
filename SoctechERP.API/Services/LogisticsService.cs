@@ -26,11 +26,18 @@ namespace SoctechERP.API.Services
                                     .FirstOrDefaultAsync(r => r.Id == receiptId);
 
                 if (receipt == null) throw new Exception("Remito no encontrado");
-                if (receipt.Status == ReceiptStatus.Confirmed) throw new Exception("Remito ya procesado");
+
+                // Transición de estado condicional: un segundo confirm concurrente no vuelve a sumar stock
+                var claimed = await _context.GoodsReceipts
+                    .Where(r => r.Id == receiptId && r.Status != ReceiptStatus.Confirmed)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReceiptStatus.Confirmed));
+                if (claimed == 0) throw new Exception("Remito ya procesado");
 
                 var po = await _context.PurchaseOrders
                                 .Include(p => p.Items)
                                 .FirstOrDefaultAsync(p => p.Id == receipt.PurchaseOrderId);
+
+                var ledger = new StockLedger(_context);
 
                 foreach (var item in receipt.Items)
                 {
@@ -59,28 +66,12 @@ namespace SoctechERP.API.Services
                         };
                         _context.StockMovements.Add(movement);
 
-                        // B. ACTUALIZACIÓN FINANCIERA (PPP)
-                        // Recalculamos el Precio Promedio Ponderado del producto
-                        var product = await _context.Products.FindAsync(item.ProductId);
-                        if (product != null)
-                        {
-                            // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
-                            decimal currentTotalVal = product.Stock * product.CostPrice;
-                            decimal incomingTotalVal = item.QuantityReceived * incomingCost;
-                            decimal newQuantity = product.Stock + item.QuantityReceived;
-
-                            if (newQuantity > 0)
-                            {
-                                product.CostPrice = (currentTotalVal + incomingTotalVal) / newQuantity;
-                            }
-
-                            product.Stock = newQuantity; // Actualizamos caché
-                            _context.Products.Update(product);
-                        }
+                        // B. STOCK DEL DEPÓSITO + TOTAL + PPP
+                        // Fórmula PPP: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
+                        await ledger.AddAsync(item.ProductId, receipt.TargetWarehouseId, item.QuantityReceived, incomingCost);
                     }
                 }
 
-                receipt.Status = ReceiptStatus.Confirmed;
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
             }
@@ -107,20 +98,24 @@ namespace SoctechERP.API.Services
 
                 // Obtenemos la Sucursal dueña del Depósito
                 var warehouse = await _context.Warehouses.FindAsync(withdrawal.WarehouseId);
-                Guid branchId = warehouse?.BranchId ?? Guid.Empty;
+                if (warehouse == null) throw new Exception("Depósito no encontrado.");
+                Guid branchId = warehouse.BranchId;
+
+                var ledger = new StockLedger(_context);
 
                 foreach (var item in withdrawal.Items)
                 {
                     var product = await _context.Products.FindAsync(item.ProductId);
                     if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
 
-                    // 1. Validar Stock
-                    if (product.Stock < item.Quantity)
-                        throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
+                    if (item.Quantity <= 0) throw new Exception($"Cantidad inválida para {product.Name}.");
 
-                    // 2. Validar Seguridad ABC (Híbrido)
+                    // 1. Validar Seguridad ABC (Híbrido)
                     if (product.RequiresConsumptionControl && withdrawal.ApprovedByUserId == null)
                         throw new Exception($"El producto {product.Name} requiere autorización de Supervisor (Clase A).");
+
+                    // 2. Descontar del depósito del vale y del total (falla si alguno no alcanza)
+                    await ledger.RemoveAsync(item.ProductId, withdrawal.WarehouseId, item.Quantity, product.Name);
 
                     // 3. Generar Movimiento de Salida (Gasto)
                     // Usamos el CostPrice actual (que es el PPP calculado en la entrada)
@@ -153,11 +148,7 @@ namespace SoctechERP.API.Services
                     item.TotalCost = costAtExit * item.Quantity;
                     item.ProductName = product.Name; 
 
-                    // 5. Actualizar Stock Caché
-                    product.Stock -= item.Quantity;
-                    _context.Products.Update(product);
-
-                    // 6. Actualizar Costo Real de la Fase (Dashboard)
+                    // 5. Actualizar Costo Real de la Fase (Dashboard)
                     var phase = await _context.ProjectPhases.FindAsync(withdrawal.ProjectPhaseId);
                     if (phase != null)
                     {
