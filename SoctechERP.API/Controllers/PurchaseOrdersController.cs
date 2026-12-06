@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -49,8 +50,9 @@ namespace SoctechERP.API.Controllers
         }
 
         // PUT: RECIBIR MERCADERÍA
+        // Sin warehouseId la mercadería ingresa al depósito principal (IsMain).
         [HttpPut("{id}/receive")]
-        public async Task<IActionResult> ReceiveOrder(Guid id)
+        public async Task<IActionResult> ReceiveOrder(Guid id, [FromQuery] Guid? warehouseId = null)
         {
             var order = await _context.PurchaseOrders
                                       .Include(o => o.Items)
@@ -64,36 +66,61 @@ namespace SoctechERP.API.Controllers
 
             if (order.Items == null || !order.Items.Any()) return BadRequest("La orden no tiene ítems.");
 
-            order.Status = "Received";
+            var ledger = new StockLedger(_context);
+            var warehouse = await ledger.ResolveWarehouseAsync(warehouseId);
+            if (warehouse == null) return BadRequest("Depósito de destino no encontrado. Indique warehouseId.");
 
-            foreach (var item in order.Items)
+            using var transaction = await _context.Database.BeginTransactionAsync();
+            try
             {
-                // 1. Movimiento de Stock
-                var movement = new StockMovement
-                {
-                    ProductId = item.ProductId,
-                    ProjectId = order.ProjectId, // Imputamos a la obra si existe
-                    Quantity = (decimal)item.Quantity, 
-                    
-                    // CORRECCIÓN: Usamos Enum
-                    MovementType = StockMovementType.PurchaseReception,
-                    
-                    UnitCost = item.UnitPrice,
-                    Date = DateTime.UtcNow,
-                    Description = $"Recepción OC: {order.OrderNumber}"
-                };
-                _context.StockMovements.Add(movement);
+                // Transición de estado condicional: una segunda recepción concurrente no vuelve a sumar stock
+                var claimed = await _context.PurchaseOrders
+                    .Where(o => o.Id == id && o.Status != "Received" && o.Status != "Finished")
+                    .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, "Received"));
+                if (claimed == 0) throw new InvalidOperationException("Esta orden ya fue procesada.");
 
-                // 2. Actualizar Stock Físico (Legacy)
-                var product = await _context.Products.FindAsync(item.ProductId);
-                if (product != null)
+                foreach (var item in order.Items)
                 {
-                    product.Stock += (decimal)item.Quantity;
-                    if (item.UnitPrice > 0) product.CostPrice = item.UnitPrice; 
+                    var quantity = (decimal)item.Quantity;
+                    if (quantity == 0) continue;
+
+                    // 1. Movimiento de Stock
+                    var movement = new StockMovement
+                    {
+                        ProductId = item.ProductId,
+                        BranchId = warehouse.BranchId,
+                        TargetWarehouseId = warehouse.Id,
+                        ProjectId = order.ProjectId, // Imputamos a la obra si existe
+                        Quantity = quantity, 
+                        
+                        // CORRECCIÓN: Usamos Enum
+                        MovementType = StockMovementType.PurchaseReception,
+                        
+                        UnitCost = item.UnitPrice,
+                        Date = DateTime.UtcNow,
+                        Description = $"Recepción OC: {order.OrderNumber}"
+                    };
+                    _context.StockMovements.Add(movement);
+
+                    // 2. Stock del depósito + total del producto
+                    await ledger.AddAsync(item.ProductId, warehouse.Id, quantity);
+                    if (item.UnitPrice > 0)
+                    {
+                        await _context.Products
+                            .Where(p => p.Id == item.ProductId)
+                            .ExecuteUpdateAsync(s => s.SetProperty(p => p.CostPrice, item.UnitPrice));
+                    }
                 }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                return BadRequest(ex.Message);
             }
 
-            await _context.SaveChangesAsync();
             return Ok(new { message = "Orden recibida y Stock actualizado correctamente", orderId = order.Id });
         }
     }
