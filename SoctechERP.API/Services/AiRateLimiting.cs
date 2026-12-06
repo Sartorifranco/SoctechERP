@@ -11,11 +11,11 @@ namespace SoctechERP.API.Services
         public string Bucket { get; }
     }
 
-    // Every request that can reach Gemini passes three limits, in this order:
-    // one per signed-in user, one shared by all users (registration is open, so
-    // per-user limits alone can be bypassed with more accounts), and a cap on
-    // requests in flight. The per-user limit runs first so rejected callers do
-    // not spend the shared budget.
+    // Every request that can reach Gemini passes four limits, in this order:
+    // one per signed-in user, one per client address (registration is open, so
+    // per-user limits alone can be bypassed with more accounts), one shared by
+    // all callers, and a cap on requests in flight. Narrower limits run first so
+    // rejected callers do not spend the shared budget.
     public static class AiRateLimiting
     {
         public const string Scan = "ai-scan";
@@ -24,7 +24,7 @@ namespace SoctechERP.API.Services
         private const string NoLimit = "";
 
         public static PartitionedRateLimiter<HttpContext> Create() =>
-            PartitionedRateLimiter.CreateChained(PerUser(), AllUsers(), InFlight());
+            PartitionedRateLimiter.CreateChained(PerUser(), PerAddress(), AllUsers(), InFlight());
 
         private static string? BucketOf(HttpContext context) =>
             context.GetEndpoint()?.Metadata.GetMetadata<AiRateLimitAttribute>()?.Bucket;
@@ -48,6 +48,25 @@ namespace SoctechERP.API.Services
                     ReplenishmentPeriod = TimeSpan.FromSeconds(3),
                     QueueLimit = 2,
                     QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                    AutoReplenishment = true,
+                });
+            });
+
+        // Same sustained rate as one user, with room for a few users sharing an address.
+        private static PartitionedRateLimiter<HttpContext> PerAddress() =>
+            PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            {
+                var bucket = BucketOf(context);
+                if (bucket == null)
+                    return RateLimitPartition.GetNoLimiter(NoLimit);
+
+                var address = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                return RateLimitPartition.GetTokenBucketLimiter($"{bucket}:{address}", _ => new TokenBucketRateLimiterOptions
+                {
+                    TokenLimit = 6,
+                    TokensPerPeriod = 1,
+                    ReplenishmentPeriod = TimeSpan.FromSeconds(3),
+                    QueueLimit = 0,
                     AutoReplenishment = true,
                 });
             });
