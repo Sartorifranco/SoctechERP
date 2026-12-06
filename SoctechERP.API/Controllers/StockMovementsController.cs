@@ -41,7 +41,7 @@ namespace SoctechERP.API.Controllers
         {
             // 1. Parsing robusto del Enum (Admite "Purchase", "Consumption", etc.)
             StockMovementType movementType;
-            if (Enum.TryParse(dto.MovementType, true, out StockMovementType parsed))
+            if (Enum.TryParse(dto.MovementType, true, out StockMovementType parsed) && Enum.IsDefined(parsed))
             {
                 movementType = parsed;
             }
@@ -52,6 +52,31 @@ namespace SoctechERP.API.Controllers
             else
             {
                 return BadRequest($"Tipo de movimiento '{dto.MovementType}' no reconocido.");
+            }
+
+            bool movesStock = movementType is StockMovementType.PurchaseReception
+                                           or StockMovementType.StockTransfer
+                                           or StockMovementType.ProjectConsumption;
+            if (movesStock && dto.Quantity <= 0)
+                return BadRequest("La cantidad debe ser mayor a cero.");
+
+            if (movementType == StockMovementType.ProjectConsumption && !dto.SourceWarehouseId.HasValue)
+                return BadRequest("Un consumo de obra requiere un depósito de origen.");
+
+            var product = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
+            if (product == null) return BadRequest("Producto no encontrado.");
+
+            // Only inbound valuations may carry a caller-supplied price; anything leaving or moving
+            // inside the company is valued at the product's current cost, which project costing sums.
+            decimal unitCost;
+            if (movementType is StockMovementType.PurchaseReception or StockMovementType.InitialBalance)
+            {
+                if (dto.UnitCost < 0) return BadRequest("El costo unitario no puede ser negativo.");
+                unitCost = dto.UnitCost;
+            }
+            else
+            {
+                unitCost = product.CostPrice;
             }
 
             var movement = new StockMovement
@@ -65,7 +90,7 @@ namespace SoctechERP.API.Controllers
                 ProjectPhaseId = dto.ProjectPhaseId, // Imputación de Fase
                 MovementType = movementType,
                 Quantity = dto.Quantity,
-                UnitCost = dto.UnitCost,
+                UnitCost = unitCost,
                 Date = dto.Date.ToUniversalTime(),
                 Description = dto.Description,
                 Reference = dto.Reference
@@ -86,11 +111,9 @@ namespace SoctechERP.API.Controllers
                     await AddStockAsync(movement.ProductId, movement.TargetWarehouseId.Value, movement.Quantity);
                 }
                 // C. CONSUMO DE OBRA (Resta Origen -> Gasto) <--- ¡ESTO FALTABA!
-                else if (movementType == StockMovementType.ProjectConsumption && movement.SourceWarehouseId.HasValue)
+                else if (movementType == StockMovementType.ProjectConsumption)
                 {
-                    await RemoveStockAsync(movement.ProductId, movement.SourceWarehouseId.Value, movement.Quantity);
-                    
-                    // Aquí en el futuro agregaremos la lógica que suma $$$ a la tabla de Costos del Proyecto
+                    await RemoveStockAsync(movement.ProductId, movement.SourceWarehouseId!.Value, movement.Quantity);
                 }
                 
                 _context.StockMovements.Add(movement);
@@ -116,11 +139,21 @@ namespace SoctechERP.API.Controllers
             stock.Quantity += qty;
         }
 
+        // Single conditional UPDATE so concurrent requests cannot both pass the availability check.
         private async Task RemoveStockAsync(Guid productId, Guid warehouseId, decimal qty)
         {
-            var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
-            if (stock == null || stock.Quantity < qty) throw new Exception($"Stock insuficiente. Disponible: {stock?.Quantity ?? 0}");
-            stock.Quantity -= qty;
+            var updated = await _context.ProductStocks
+                .Where(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId && ps.Quantity >= qty)
+                .ExecuteUpdateAsync(s => s.SetProperty(ps => ps.Quantity, ps => ps.Quantity - qty));
+
+            if (updated != 1)
+            {
+                var available = await _context.ProductStocks
+                    .Where(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId)
+                    .Select(ps => (decimal?)ps.Quantity)
+                    .FirstOrDefaultAsync();
+                throw new Exception($"Stock insuficiente. Disponible: {available ?? 0}");
+            }
         }
     }
 }
