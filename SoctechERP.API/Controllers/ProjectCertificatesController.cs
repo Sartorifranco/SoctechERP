@@ -31,15 +31,46 @@ namespace SoctechERP.API.Controllers
         [HttpPost]
         public async Task<ActionResult<ProjectCertificate>> PostProjectCertificate(ProjectCertificate certificate)
         {
-            // Validamos que el Proyecto (Obra) exista
-            var projectExists = await _context.Projects.AnyAsync(p => p.Id == certificate.ProjectId);
-            if (!projectExists)
+            if (certificate.Amount <= 0)
+            {
+                return BadRequest("El monto del certificado debe ser mayor a cero.");
+            }
+
+            // La columna es decimal(18,2): un monto con más decimales se redondearía al guardarse.
+            if (decimal.Round(certificate.Amount, 2) != certificate.Amount)
+            {
+                return BadRequest("El monto del certificado admite como máximo dos decimales.");
+            }
+
+            if (!double.IsFinite(certificate.Percentage) || certificate.Percentage < 0 || certificate.Percentage > 100)
+            {
+                return BadRequest("El porcentaje de avance debe estar entre 0 y 100.");
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            // Bloqueamos la fila de la obra para que dos certificados simultáneos no superen juntos el contrato.
+            var project = await _context.Projects
+                .FromSqlInterpolated($"SELECT * FROM \"Projects\" WHERE \"Id\" = {certificate.ProjectId} FOR UPDATE")
+                .SingleOrDefaultAsync();
+            if (project == null)
             {
                 return BadRequest("La obra especificada no existe.");
             }
 
+            var certifiedToDate = await _context.ProjectCertificates
+                .Where(c => c.ProjectId == project.Id)
+                .SumAsync(c => c.Amount);
+
+            if (certificate.Amount > project.TotalContractAmount - certifiedToDate)
+            {
+                return BadRequest("El certificado supera el monto total del contrato de la obra.");
+            }
+
+            certificate.ProjectId = project.Id;
             _context.ProjectCertificates.Add(certificate);
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return CreatedAtAction("GetProjectCertificates", new { id = certificate.Id }, certificate);
         }
