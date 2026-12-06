@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class ChatWidget extends StatefulWidget {
   const ChatWidget({super.key});
@@ -32,9 +33,11 @@ class _ChatWidgetState extends State<ChatWidget> {
       // ---------------------------------------------------------
       // ✅ CORRECCIÓN: Apuntamos a 'api/Ai/chat'
       // ---------------------------------------------------------
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('jwt_token') ?? '';
       final res = await http.post(
         Uri.parse('http://localhost:5064/api/Ai/chat'), 
-        headers: {"Content-Type": "application/json"},
+        headers: {"Content-Type": "application/json", "Authorization": "Bearer $token"},
         body: json.encode({"question": question}),
       );
 
