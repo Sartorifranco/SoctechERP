@@ -114,6 +114,9 @@ namespace SoctechERP.API.Services
                     var product = await _context.Products.FindAsync(item.ProductId);
                     if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
 
+                    if (item.Quantity <= 0)
+                        throw new Exception($"La cantidad para {product.Name} debe ser mayor a cero.");
+
                     // 1. Validar Stock
                     if (product.Stock < item.Quantity)
                         throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
