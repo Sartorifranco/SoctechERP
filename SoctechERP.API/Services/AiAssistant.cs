@@ -11,9 +11,12 @@ namespace SoctechERP.API.Services
         // TU CLAVE QUE SABEMOS QUE FUNCIONA
         private readonly string _apiKey = "AIzaSyAfjsPjApA__1GkGPHD4nZL_med05sWItw";
 
-        public AiAssistant(AppDbContext context)
+        private readonly IHttpClientFactory _httpClientFactory;
+
+        public AiAssistant(AppDbContext context, IHttpClientFactory httpClientFactory)
         {
             _context = context;
+            _httpClientFactory = httpClientFactory;
         }
 
         public async Task<string> AskJarvis(string userQuestion)
@@ -46,7 +49,7 @@ namespace SoctechERP.API.Services
                     }
                 };
 
-                using var client = new HttpClient();
+                var client = _httpClientFactory.CreateClient(GeminiHttp.ClientName);
                 var content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
 
                 var response = await client.PostAsync(url, content);
