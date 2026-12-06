@@ -13,6 +13,10 @@ AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Cuerpo sin leer que Kestrel acepta por conexión (por defecto 1 MB): acota la memoria que retienen
+// las subidas rechazadas o en espera en el limitador
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBufferSize = 64 * 1024);
+
 // 1. Configurar la conexión a PostgreSQL
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<AppDbContext>(options =>
