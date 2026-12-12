@@ -26,7 +26,8 @@ namespace SoctechERP.API.Models.Enums
         Price,      // Precio Factura > Precio Orden Compra
         Quantity,   // Cantidad Factura > Cantidad Recibida (Remito)
         Tax,        // Error de cálculo de impuestos
-        TotalAmount // Diferencia matemática global
+        TotalAmount, // Diferencia matemática global
+        Supplier    // Proveedor de la factura distinto al de la Orden de Compra (o OC inexistente)
     }
 
     // Tipos de Sucursales (Para organizar tus depósitos)
