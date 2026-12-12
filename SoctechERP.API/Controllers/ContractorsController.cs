@@ -50,6 +50,8 @@ namespace SoctechERP.API.Controllers
         [HttpPost("jobs")]
         public async Task<ActionResult<ContractorJob>> PostJob(ContractorJob job)
         {
+            // Un trabajo nuevo nunca nace pagado: el pago solo se registra desde la acción de pago.
+            job.IsPaid = false;
             _context.ContractorJobs.Add(job);
             await _context.SaveChangesAsync();
             return Ok(job);
