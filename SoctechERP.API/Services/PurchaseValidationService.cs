@@ -36,47 +36,67 @@ namespace SoctechERP.API.Services
                         .Include(p => p.Items)
                         .FirstOrDefaultAsync(p => p.Id == invoice.RelatedPurchaseOrderId);
 
-            if (po != null)
+            // Limpiamos errores viejos (re-intento)
+            var oldExceptions = _context.InvoiceExceptions.Where(e => e.SupplierInvoiceId == invoiceId);
+            _context.InvoiceExceptions.RemoveRange(oldExceptions);
+
+            // El proveedor se compara sobre la misma instancia de factura que se marca como validada:
+            // una factura de un proveedor que no figura en la OC nunca puede quedar MatchedOK.
+            if (po == null || po.ProviderId != invoice.ProviderId)
             {
-                // Limpiamos errores viejos (re-intento)
-                var oldExceptions = _context.InvoiceExceptions.Where(e => e.SupplierInvoiceId == invoiceId);
-                _context.InvoiceExceptions.RemoveRange(oldExceptions);
-
-                bool hasBlockingErrors = false;
-
-                foreach (var itemFactura in invoice.Items)
+                _context.InvoiceExceptions.Add(new InvoiceException
                 {
-                    // Buscamos coincidencia por Producto
-                    var itemOC = po.Items.FirstOrDefault(p => p.ProductId == itemFactura.ProductId);
+                    Id = Guid.NewGuid(),
+                    SupplierInvoiceId = invoice.Id,
+                    Type = VarianceType.Supplier,
+                    ItemName = invoice.ProviderName,
+                    ExpectedValue = 0,
+                    ActualValue = 0,
+                    VarianceTotalAmount = invoice.TotalAmount,
+                    Description = po == null
+                        ? "La Orden de Compra vinculada no existe."
+                        : "El proveedor de la factura no coincide con el proveedor de la Orden de Compra."
+                });
 
-                    if (itemOC != null)
+                invoice.Status = InvoiceStatus.BlockedByVariance;
+                await _context.SaveChangesAsync();
+                return invoice.Status;
+            }
+
+            bool hasBlockingErrors = false;
+
+            foreach (var itemFactura in invoice.Items)
+            {
+                // Buscamos coincidencia por Producto
+                var itemOC = po.Items.FirstOrDefault(p => p.ProductId == itemFactura.ProductId);
+
+                if (itemOC != null)
+                {
+                    // LÓGICA 3-WAY MATCH
+                    decimal maxPrice = itemOC.UnitPrice * (1 + TOLERANCE_PERCENT);
+
+                    if (itemFactura.UnitPrice > maxPrice)
                     {
-                        // LÓGICA 3-WAY MATCH
-                        decimal maxPrice = itemOC.UnitPrice * (1 + TOLERANCE_PERCENT);
+                        hasBlockingErrors = true;
+                        decimal diff = itemFactura.UnitPrice - itemOC.UnitPrice;
+                        decimal impact = diff * itemFactura.Quantity;
 
-                        if (itemFactura.UnitPrice > maxPrice)
+                        _context.InvoiceExceptions.Add(new InvoiceException
                         {
-                            hasBlockingErrors = true;
-                            decimal diff = itemFactura.UnitPrice - itemOC.UnitPrice;
-                            decimal impact = diff * itemFactura.Quantity;
-
-                            _context.InvoiceExceptions.Add(new InvoiceException
-                            {
-                                Id = Guid.NewGuid(),
-                                SupplierInvoiceId = invoice.Id,
-                                Type = VarianceType.Price,
-                                ItemName = itemFactura.Description,
-                                ExpectedValue = itemOC.UnitPrice,
-                                ActualValue = itemFactura.UnitPrice,
-                                VarianceTotalAmount = impact,
-                                Description = $"Precio excede tolerancia. Impacto: ${impact}"
-                            });
-                        }
+                            Id = Guid.NewGuid(),
+                            SupplierInvoiceId = invoice.Id,
+                            Type = VarianceType.Price,
+                            ItemName = itemFactura.Description,
+                            ExpectedValue = itemOC.UnitPrice,
+                            ActualValue = itemFactura.UnitPrice,
+                            VarianceTotalAmount = impact,
+                            Description = $"Precio excede tolerancia. Impacto: ${impact}"
+                        });
                     }
                 }
-
-                invoice.Status = hasBlockingErrors ? InvoiceStatus.BlockedByVariance : InvoiceStatus.MatchedOK;
             }
+
+            invoice.Status = hasBlockingErrors ? InvoiceStatus.BlockedByVariance : InvoiceStatus.MatchedOK;
 
             await _context.SaveChangesAsync();
             return invoice.Status;
@@ -86,6 +106,10 @@ namespace SoctechERP.API.Services
         {
             var exception = await _context.InvoiceExceptions.FindAsync(exceptionId);
             if (exception == null) return;
+
+            // Un proveedor ajeno a la OC no es un desvío tolerable: la factura debe cargarse contra la OC correcta.
+            if (exception.Type == VarianceType.Supplier)
+                throw new InvalidOperationException("Un desvío de proveedor no puede aprobarse. Cargue la factura contra la Orden de Compra del proveedor correcto.");
 
             exception.IsResolved = true;
             if (Guid.TryParse(userId, out Guid uid)) exception.ResolvedByUserId = uid;

@@ -35,6 +35,7 @@ namespace SoctechERP.API.Controllers
                 // 1. Configuración Inicial
                 invoice.Id = Guid.NewGuid();
                 invoice.CreatedAt = DateTime.UtcNow;
+                invoice.Status = InvoiceStatus.MatchingPending;
                 
                 var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 if (Guid.TryParse(userIdStr, out Guid userId)) invoice.CreatedByUserId = userId;
@@ -57,7 +58,7 @@ namespace SoctechERP.API.Controllers
                     Message = "Factura procesada.", 
                     InvoiceId = invoice.Id,
                     Status = finalStatus.ToString(), // "MatchedOK" o "BlockedByVariance"
-                    Warning = finalStatus == InvoiceStatus.BlockedByVariance ? "⚠️ BLOQUEADA por diferencia de precio." : null
+                    Warning = finalStatus == InvoiceStatus.BlockedByVariance ? "⚠️ BLOQUEADA por desvío de precio o proveedor respecto de la Orden de Compra." : null
                 });
             }
             catch (Exception ex)
