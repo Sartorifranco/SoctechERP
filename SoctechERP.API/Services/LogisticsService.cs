@@ -32,6 +32,9 @@ namespace SoctechERP.API.Services
                                 .Include(p => p.Items)
                                 .FirstOrDefaultAsync(p => p.Id == receipt.PurchaseOrderId);
 
+                var ledger = new StockLedger(_context);
+                await ledger.LockProductsAsync(receipt.Items.Where(i => i.QuantityReceived > 0).Select(i => i.ProductId));
+
                 foreach (var item in receipt.Items)
                 {
                     if (item.QuantityReceived > 0)
@@ -61,22 +64,21 @@ namespace SoctechERP.API.Services
 
                         // B. ACTUALIZACIÓN FINANCIERA (PPP)
                         // Recalculamos el Precio Promedio Ponderado del producto
-                        var product = await _context.Products.FindAsync(item.ProductId);
-                        if (product != null)
+                        var product = await ledger.LoadLockedProductAsync(item.ProductId);
+
+                        // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
+                        decimal currentTotalVal = product.Stock * product.CostPrice;
+                        decimal incomingTotalVal = item.QuantityReceived * incomingCost;
+                        decimal newQuantity = product.Stock + item.QuantityReceived;
+
+                        // Sin línea de OC no hay costo conocido: no se diluye el promedio con costo cero
+                        if (poItem != null && newQuantity > 0)
                         {
-                            // Fórmula: ((StockActual * CostoActual) + (Entra * CostoEntra)) / (StockActual + Entra)
-                            decimal currentTotalVal = product.Stock * product.CostPrice;
-                            decimal incomingTotalVal = item.QuantityReceived * incomingCost;
-                            decimal newQuantity = product.Stock + item.QuantityReceived;
-
-                            if (newQuantity > 0)
-                            {
-                                product.CostPrice = (currentTotalVal + incomingTotalVal) / newQuantity;
-                            }
-
-                            product.Stock = newQuantity; // Actualizamos caché
-                            _context.Products.Update(product);
+                            product.CostPrice = (currentTotalVal + incomingTotalVal) / newQuantity;
                         }
+
+                        // C. Ingreso al saldo del depósito (actualiza también el total del producto)
+                        await ledger.ReceiveAsync(item.ProductId, receipt.TargetWarehouseId, item.QuantityReceived);
                     }
                 }
 
@@ -109,14 +111,12 @@ namespace SoctechERP.API.Services
                 var warehouse = await _context.Warehouses.FindAsync(withdrawal.WarehouseId);
                 Guid branchId = warehouse?.BranchId ?? Guid.Empty;
 
+                var ledger = new StockLedger(_context);
+                await ledger.LockProductsAsync(withdrawal.Items.Select(i => i.ProductId));
+
                 foreach (var item in withdrawal.Items)
                 {
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product == null) throw new Exception($"Producto {item.ProductId} no existe");
-
-                    // 1. Validar Stock
-                    if (product.Stock < item.Quantity)
-                        throw new Exception($"Stock insuficiente para {product.Name}. Disponible: {product.Stock}");
+                    var product = await ledger.LoadLockedProductAsync(item.ProductId);
 
                     // 2. Validar Seguridad ABC (Híbrido)
                     if (product.RequiresConsumptionControl && withdrawal.ApprovedByUserId == null)
@@ -153,9 +153,8 @@ namespace SoctechERP.API.Services
                     item.TotalCost = costAtExit * item.Quantity;
                     item.ProductName = product.Name; 
 
-                    // 5. Actualizar Stock Caché
-                    product.Stock -= item.Quantity;
-                    _context.Products.Update(product);
+                    // 1/5. Validar y descontar del saldo del depósito del vale
+                    await ledger.IssueAsync(item.ProductId, withdrawal.WarehouseId, item.Quantity);
 
                     // 6. Actualizar Costo Real de la Fase (Dashboard)
                     var phase = await _context.ProjectPhases.FindAsync(withdrawal.ProjectPhaseId);
