@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -39,6 +40,23 @@ namespace SoctechERP.API.Controllers
             var project = await _context.Projects.FindAsync(dispatch.ProjectId);
             if (project == null) return BadRequest("La obra seleccionada no existe.");
 
+            // 3. Cargar cada producto una sola vez y validar el control de Supervisor
+            //    antes de tocar stock. Las mismas instancias se usan abajo para descontar.
+            var isSupervisor = ConsumptionControl.IsSupervisor(User);
+            var products = new Dictionary<Guid, Product>();
+            foreach (var item in dispatch.Items)
+            {
+                if (products.ContainsKey(item.ProductId)) continue;
+
+                var product = await _context.Products.FindAsync(item.ProductId);
+                if (product == null) return BadRequest(new { error = $"Producto no encontrado ID: {item.ProductId}" });
+
+                if (product.RequiresConsumptionControl && !isSupervisor)
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = ConsumptionControl.RejectionMessage(product.Name) });
+
+                products[item.ProductId] = product;
+            }
+
             using var transaction = await _context.Database.BeginTransactionAsync();
 
             try
@@ -51,9 +69,7 @@ namespace SoctechERP.API.Controllers
 
                 foreach (var item in dispatch.Items)
                 {
-                    // 3. Buscar Producto
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product == null) throw new Exception($"Producto no encontrado ID: {item.ProductId}");
+                    var product = products[item.ProductId];
 
                     // 4. Validar Stock
                     if (product.Stock < (decimal)item.Quantity)
