@@ -47,6 +47,7 @@ namespace SoctechERP.API.Controllers
         // --- 2. BORRADOR (MIENTRAS BAJAN EL CAMIÓN) ---
         // POST: api/GoodsReceipt
         [HttpPost]
+        [RequireModule(ModuleCodes.StockIn)]
         public async Task<IActionResult> CreateDraft([FromBody] GoodsReceipt receipt)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
@@ -84,6 +85,7 @@ namespace SoctechERP.API.Controllers
         // POST: api/GoodsReceipt/{id}/confirm
         // Acción CRÍTICA: Dispara el Motor Logístico (Mueve Stock + Calcula PPP)
         [HttpPost("{id}/confirm")]
+        [RequireModule(ModuleCodes.StockIn)]
         public async Task<IActionResult> ConfirmReceipt(Guid id)
         {
             try
@@ -99,6 +101,7 @@ namespace SoctechERP.API.Controllers
 
         // --- 4. EVIDENCIA (FOTO) ---
         [HttpPost("{id}/evidence")]
+        [RequireModule(ModuleCodes.StockIn)]
         public async Task<IActionResult> UploadEvidence(Guid id, [FromBody] string photoUrl)
         {
             var receipt = await _context.GoodsReceipts.FindAsync(id);

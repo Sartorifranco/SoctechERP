@@ -64,6 +64,7 @@ builder.Services.AddScoped<AiInvoiceScanner>();
 builder.Services.AddScoped<LogisticsService>();
 builder.Services.AddScoped<PurchaseValidationService>();
 builder.Services.AddScoped<ProjectsService>();
+builder.Services.AddScoped<ModuleAccessService>();
 
 var app = builder.Build();
 

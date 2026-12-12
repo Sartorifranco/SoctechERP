@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -30,13 +32,16 @@ namespace SoctechERP.API.Controllers
     public class StockMovementsController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly ModuleAccessService _moduleAccess;
 
-        public StockMovementsController(AppDbContext context)
+        public StockMovementsController(AppDbContext context, ModuleAccessService moduleAccess)
         {
             _context = context;
+            _moduleAccess = moduleAccess;
         }
 
         [HttpPost]
+        [Authorize]
         public async Task<ActionResult<StockMovement>> PostStockMovement(StockMovementDto dto)
         {
             // 1. Parsing robusto del Enum (Admite "Purchase", "Consumption", etc.)
@@ -53,6 +58,12 @@ namespace SoctechERP.API.Controllers
             {
                 return BadRequest($"Tipo de movimiento '{dto.MovementType}' no reconocido.");
             }
+
+            var requiredModule = movementType is StockMovementType.ProjectConsumption or StockMovementType.StockWithdrawal
+                ? ModuleCodes.StockOut
+                : ModuleCodes.StockIn;
+            if (!await _moduleAccess.HasAnyModuleAsync(User, requiredModule))
+                return Forbid();
 
             var movement = new StockMovement
             {
