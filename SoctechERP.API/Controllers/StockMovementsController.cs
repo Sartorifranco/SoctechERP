@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -71,26 +72,32 @@ namespace SoctechERP.API.Controllers
                 Reference = dto.Reference
             };
 
+            if (movementType == StockMovementType.PurchaseReception && !movement.TargetWarehouseId.HasValue)
+                return BadRequest("La recepción requiere un depósito de destino.");
+            if (movementType == StockMovementType.StockTransfer && (!movement.SourceWarehouseId.HasValue || !movement.TargetWarehouseId.HasValue))
+                return BadRequest("La transferencia requiere depósito de origen y destino.");
+            if (movementType == StockMovementType.ProjectConsumption && !movement.SourceWarehouseId.HasValue)
+                return BadRequest("El consumo requiere un depósito de origen.");
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try 
             {
+                var ledger = new StockLedger(_context);
+
                 // A. RECEPCIÓN (Suma)
-                if (movementType == StockMovementType.PurchaseReception && movement.TargetWarehouseId.HasValue)
+                if (movementType == StockMovementType.PurchaseReception)
                 {
-                    await AddStockAsync(movement.ProductId, movement.TargetWarehouseId.Value, movement.Quantity);
+                    await ledger.ReceiveAsync(movement.ProductId, movement.TargetWarehouseId!.Value, movement.Quantity);
                 }
                 // B. TRANSFERENCIA (Resta Origen -> Suma Destino)
-                else if (movementType == StockMovementType.StockTransfer && movement.SourceWarehouseId.HasValue && movement.TargetWarehouseId.HasValue)
+                else if (movementType == StockMovementType.StockTransfer)
                 {
-                    await RemoveStockAsync(movement.ProductId, movement.SourceWarehouseId.Value, movement.Quantity);
-                    await AddStockAsync(movement.ProductId, movement.TargetWarehouseId.Value, movement.Quantity);
+                    await ledger.TransferAsync(movement.ProductId, movement.SourceWarehouseId!.Value, movement.TargetWarehouseId!.Value, movement.Quantity);
                 }
-                // C. CONSUMO DE OBRA (Resta Origen -> Gasto) <--- ¡ESTO FALTABA!
-                else if (movementType == StockMovementType.ProjectConsumption && movement.SourceWarehouseId.HasValue)
+                // C. CONSUMO DE OBRA (Resta Origen -> Gasto)
+                else if (movementType == StockMovementType.ProjectConsumption)
                 {
-                    await RemoveStockAsync(movement.ProductId, movement.SourceWarehouseId.Value, movement.Quantity);
-                    
-                    // Aquí en el futuro agregaremos la lógica que suma $$$ a la tabla de Costos del Proyecto
+                    await ledger.IssueAsync(movement.ProductId, movement.SourceWarehouseId!.Value, movement.Quantity);
                 }
                 
                 _context.StockMovements.Add(movement);
@@ -104,23 +111,6 @@ namespace SoctechERP.API.Controllers
                 await transaction.RollbackAsync();
                 return BadRequest(new { error = ex.Message });
             }
-        }
-
-        private async Task AddStockAsync(Guid productId, Guid warehouseId, decimal qty)
-        {
-            var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
-            if (stock == null) {
-                stock = new ProductStock { ProductId = productId, WarehouseId = warehouseId, Quantity = 0 };
-                _context.ProductStocks.Add(stock);
-            }
-            stock.Quantity += qty;
-        }
-
-        private async Task RemoveStockAsync(Guid productId, Guid warehouseId, decimal qty)
-        {
-            var stock = await _context.ProductStocks.FirstOrDefaultAsync(ps => ps.ProductId == productId && ps.WarehouseId == warehouseId);
-            if (stock == null || stock.Quantity < qty) throw new Exception($"Stock insuficiente. Disponible: {stock?.Quantity ?? 0}");
-            stock.Quantity -= qty;
         }
     }
 }

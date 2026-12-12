@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -49,18 +50,13 @@ namespace SoctechERP.API.Controllers
                 dispatch.Date = DateTime.UtcNow;
                 dispatch.ProjectName = project.Name;
 
+                var ledger = new StockLedger(_context);
+                await ledger.LockProductsAsync(dispatch.Items.Select(i => i.ProductId));
+
                 foreach (var item in dispatch.Items)
                 {
-                    // 3. Buscar Producto
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product == null) throw new Exception($"Producto no encontrado ID: {item.ProductId}");
-
-                    // 4. Validar Stock
-                    if (product.Stock < (decimal)item.Quantity)
-                        throw new Exception($"Stock insuficiente para '{product.Name}'. Disponible: {product.Stock}");
-
-                    // 5. Restar Stock
-                    product.Stock -= (decimal)item.Quantity;
+                    // 3-5. Validar y restar stock del mismo saldo por depósito que usan los demás movimientos
+                    var product = await ledger.IssueAsync(item.ProductId, null, (decimal)item.Quantity);
 
                     // 6. Validar nombre de la Fase
                     string phaseName = !string.IsNullOrEmpty(item.ProjectPhaseName) 
