@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -15,11 +16,16 @@ namespace SoctechERP.API.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IConfiguration _config;
+        private readonly JwtSigningKey _signingKey;
 
-        public AuthController(AppDbContext context, IConfiguration config)
+        // Roles que solo un SuperAdmin autenticado puede asignar.
+        private static readonly string[] PrivilegedRoles = { ConsumptionControl.SupervisorRole, "SuperAdmin" };
+
+        public AuthController(AppDbContext context, IConfiguration config, JwtSigningKey signingKey)
         {
             _context = context;
             _config = config;
+            _signingKey = signingKey;
         }
 
         // --- LOGIN: Devuelve Token + Lista de Permisos ---
@@ -57,7 +63,7 @@ namespace SoctechERP.API.Controllers
 
             // 4. Generar Token JWT
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456"); 
+            var key = _signingKey.Value;
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
@@ -89,6 +95,10 @@ namespace SoctechERP.API.Controllers
         {
             if (await _context.Users.AnyAsync(u => u.Username == user.Username))
                 return BadRequest("El usuario ya existe.");
+
+            var callerIsSuperAdmin = User.Identity?.IsAuthenticated == true && User.IsInRole("SuperAdmin");
+            if (PrivilegedRoles.Contains(user.Role?.Trim(), StringComparer.OrdinalIgnoreCase) && !callerIsSuperAdmin)
+                return StatusCode(StatusCodes.Status403Forbidden, "Solo un SuperAdmin autenticado puede asignar ese rol.");
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync();

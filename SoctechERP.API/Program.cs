@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization; // <--- NECESARIO PARA TRADUCIR ENUMS
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -28,7 +29,13 @@ builder.Services.AddCors(options =>
 });
 
 // 3. SEGURIDAD JWT
-var key = Encoding.ASCII.GetBytes("ESTA_ES_MI_CLAVE_SECRETA_SUPER_SEGURA_123456");
+// La clave se lee de "Jwt:Key" (appsettings / variable Jwt__Key). Sin configurar, se genera una
+// aleatoria por proceso: los tokens dejan de valer al reiniciar, pero nadie puede firmarlos.
+var configuredJwtKey = builder.Configuration["Jwt:Key"];
+var key = string.IsNullOrWhiteSpace(configuredJwtKey)
+    ? RandomNumberGenerator.GetBytes(64)
+    : Encoding.UTF8.GetBytes(configuredJwtKey);
+builder.Services.AddSingleton(new JwtSigningKey(key));
 builder.Services.AddAuthentication(x =>
 {
     x.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;

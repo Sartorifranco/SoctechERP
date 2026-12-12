@@ -35,6 +35,9 @@ namespace SoctechERP.API.Controllers
                 // var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 // if (Guid.TryParse(userId, out Guid uid)) withdrawal.RequestedByUserId = uid;
 
+                // El aprobador sale del token: solo un Supervisor autenticado aprueba productos Clase A.
+                withdrawal.ApprovedByUserId = ConsumptionControl.SupervisorId(User);
+
                 var result = await _logisticsService.ProcessWithdrawalAsync(withdrawal);
                 return Ok(new { Message = "Vale procesado exitosamente.", ValeNumber = result.WithdrawalNumber });
             }

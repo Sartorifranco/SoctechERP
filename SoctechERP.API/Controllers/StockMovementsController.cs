@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums;
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -52,6 +53,15 @@ namespace SoctechERP.API.Controllers
             else
             {
                 return BadRequest($"Tipo de movimiento '{dto.MovementType}' no reconocido.");
+            }
+
+            if (movementType == StockMovementType.ProjectConsumption)
+            {
+                var product = await _context.Products.FindAsync(dto.ProductId);
+                if (product == null) return BadRequest(new { error = $"Producto no encontrado ID: {dto.ProductId}" });
+
+                if (product.RequiresConsumptionControl && !ConsumptionControl.IsSupervisor(User))
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = ConsumptionControl.RejectionMessage(product.Name) });
             }
 
             var movement = new StockMovement
