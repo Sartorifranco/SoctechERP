@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -50,6 +52,8 @@ namespace SoctechERP.API.Controllers
 
         // PUT: RECIBIR MERCADERÍA
         [HttpPut("{id}/receive")]
+        [Authorize]
+        [RequireModule(ModuleCodes.PurchaseOrders, ModuleCodes.StockIn)]
         public async Task<IActionResult> ReceiveOrder(Guid id)
         {
             var order = await _context.PurchaseOrders

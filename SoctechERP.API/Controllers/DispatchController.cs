@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
 using SoctechERP.API.Models;
 using SoctechERP.API.Models.Enums; // <--- NECESARIO
+using SoctechERP.API.Services;
 
 namespace SoctechERP.API.Controllers
 {
@@ -29,6 +31,8 @@ namespace SoctechERP.API.Controllers
 
         // POST: api/Dispatch
         [HttpPost]
+        [Authorize]
+        [RequireModule(ModuleCodes.StockOut)]
         public async Task<ActionResult<Dispatch>> PostDispatch(Dispatch dispatch)
         {
             // 1. Validar que vengan ítems

@@ -25,6 +25,7 @@ namespace SoctechERP.API.Controllers
         // POST: api/Inventory/withdraw
         // Acción: Generar Vale de Salida (Descuenta stock e imputa costo a obra)
         [HttpPost("withdraw")]
+        [RequireModule(ModuleCodes.StockOut)]
         public async Task<IActionResult> CreateWithdrawal([FromBody] StockWithdrawal withdrawal)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
