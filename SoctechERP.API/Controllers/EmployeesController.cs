@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SoctechERP.API.Data;
@@ -11,6 +12,12 @@ namespace SoctechERP.API.Controllers
     [ApiController]
     public class EmployeesController : ControllerBase
     {
+        private const string ImportRole = "SuperAdmin";
+        private const int MaxImportFileBytes = 256 * 1024;
+        private const int MultipartOverheadBytes = 16 * 1024;
+        private const int MaxImportRows = 500;
+        private const int MaxPageSize = 100;
+
         private readonly AppDbContext _context;
 
         public EmployeesController(AppDbContext context)
@@ -20,34 +27,45 @@ namespace SoctechERP.API.Controllers
 
         // GET: api/Employees
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Employee>>> GetEmployees()
+        public async Task<ActionResult<IEnumerable<Employee>>> GetEmployees([FromQuery] int page = 1, [FromQuery] int pageSize = MaxPageSize)
         {
+            page = Math.Clamp(page, 1, int.MaxValue / MaxPageSize);
+            pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+
             return await _context.Employees
                                  .Include(e => e.WageScale)
                                  .Include(e => e.CurrentProject)
                                  .Where(e => e.IsActive)
                                  .OrderBy(e => e.LastName)
+                                 .ThenBy(e => e.Id)
+                                 .Skip((page - 1) * pageSize)
+                                 .Take(pageSize)
                                  .ToListAsync();
         }
 
         // --- NUEVO: BORRAR TODOS (PARA LIMPIAR BASURA) ---
         [HttpDelete("delete-all")]
+        [Authorize(Roles = ImportRole)]
         public async Task<IActionResult> DeleteAllEmployees()
         {
-            var allEmployees = await _context.Employees.ToListAsync();
-            _context.Employees.RemoveRange(allEmployees);
-            await _context.SaveChangesAsync();
+            await _context.Employees.ExecuteDeleteAsync();
             return NoContent();
         }
 
         // POST: api/Employees/import (ADAPTADO A TU ARCHIVO DE CLIENTES)
         [HttpPost("import")]
+        [Authorize(Roles = ImportRole)]
+        [RequestSizeLimit(MaxImportFileBytes + MultipartOverheadBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = MaxImportFileBytes)]
         public async Task<ActionResult> ImportEmployees(IFormFile file)
         {
             if (file == null || file.Length == 0) return BadRequest("Archivo vacío");
+            if (file.Length > MaxImportFileBytes)
+                return StatusCode(StatusCodes.Status413PayloadTooLarge, $"El archivo supera el máximo de {MaxImportFileBytes / 1024} KB.");
 
             var newEmployees = new List<Employee>();
             int errors = 0;
+            int dataRows = 0;
 
             // Usamos Encoding.Latin1 o Default para que reconozca tildes si el CSV no es UTF8 puro
             using (var stream = new StreamReader(file.OpenReadStream(), Encoding.Latin1)) 
@@ -63,6 +81,9 @@ namespace SoctechERP.API.Controllers
                 {
                     var line = await stream.ReadLineAsync();
                     if (string.IsNullOrWhiteSpace(line)) continue;
+
+                    if (++dataRows > MaxImportRows)
+                        return BadRequest($"El archivo supera el máximo de {MaxImportRows} filas por importación.");
 
                     // Usamos el Regex para obtener los valores limpios
                     var matches = csvSplitter.Matches(line);

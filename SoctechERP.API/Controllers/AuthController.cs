@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -89,6 +90,10 @@ namespace SoctechERP.API.Controllers
         {
             if (await _context.Users.AnyAsync(u => u.Username == user.Username))
                 return BadRequest("El usuario ya existe.");
+
+            // Only an authenticated SuperAdmin may choose the role of a new account.
+            var callerIsSuperAdmin = (await HttpContext.AuthenticateAsync()).Principal?.IsInRole("SuperAdmin") == true;
+            if (!callerIsSuperAdmin) user.Role = "User";
 
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
